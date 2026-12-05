@@ -5,6 +5,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>DoomsdayLauncher</AssemblyName>
     <RootNamespace>DoomsdayLauncher</RootNamespace>
+    <ApplicationIcon>doomsday.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <SelfContained>false</SelfContained>

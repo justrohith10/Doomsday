@@ -2,8 +2,10 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -14,8 +16,9 @@ public partial class MainWindow : Window
     private readonly string _root;
     private readonly string _bin;
     private readonly string _logPath;
-    private readonly DispatcherTimer _timer;
+    private DispatcherTimer? _timer;
     private Process? _gameProc;
+    private bool _loading;
 
     public MainWindow()
     {
@@ -23,38 +26,70 @@ public partial class MainWindow : Window
         _root = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         _bin = Path.Combine(_root, "bin");
         _logPath = Path.Combine(_root, "logs", "play.log");
+    }
 
+    private void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        SideRootText.Text = _root;
         LoadConfig();
+        ShowTab("Home");
 
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
         _timer.Tick += (_, _) => RefreshState();
         _timer.Start();
         RefreshState();
     }
 
+    private void Nav_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b && b.Tag is string tag) ShowTab(tag);
+    }
+
+    private void ShowTab(string tab)
+    {
+        ViewHome.Visibility = tab == "Home" ? Visibility.Visible : Visibility.Collapsed;
+        ViewSettings.Visibility = tab == "Settings" ? Visibility.Visible : Visibility.Collapsed;
+        ViewLogs.Visibility = tab == "Logs" ? Visibility.Visible : Visibility.Collapsed;
+        ViewSaves.Visibility = tab == "Saves" ? Visibility.Visible : Visibility.Collapsed;
+        ViewHelp.Visibility = tab == "Help" ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (var btn in new[] { NavHome, NavSettings, NavLogs, NavSaves, NavHelp })
+        {
+            bool active = (btn.Tag as string) == tab;
+            btn.Background = active ? new SolidColorBrush(Color.FromRgb(16, 36, 23)) : Brushes.Transparent;
+            btn.Foreground = active ? new SolidColorBrush(Color.FromRgb(74, 222, 128)) : new SolidColorBrush(Color.FromRgb(134, 169, 146));
+        }
+        if (tab == "Saves") RefreshSaves();
+    }
+
     private void LoadConfig()
     {
-        var gameDirFile = Path.Combine(_root, "game-dir.txt");
-        if (File.Exists(gameDirFile))
-            GameDirBox.Text = File.ReadLines(gameDirFile).FirstOrDefault()?.Trim() ?? @"F:\GTA6";
-        else
-            GameDirBox.Text = @"F:\GTA6";
-
-        var ini = Path.Combine(_root, "options.ini");
-        if (File.Exists(ini))
+        _loading = true;
+        try
         {
-            foreach (var raw in File.ReadAllLines(ini))
+            var gameDirFile = Path.Combine(_root, "game-dir.txt");
+            GameDirBox.Text = File.Exists(gameDirFile)
+                ? (File.ReadLines(gameDirFile).FirstOrDefault()?.Trim() ?? @"F:\GTA6")
+                : @"F:\GTA6";
+
+            var ini = Path.Combine(_root, "options.ini");
+            if (File.Exists(ini))
             {
-                var line = raw.Split(new[] { ';', '#' }, 2)[0].Trim();
-                if (string.IsNullOrEmpty(line)) continue;
-                var parts = line.Split('=', 2);
-                if (parts.Length != 2) continue;
-                var k = parts[0].Trim().ToLowerInvariant();
-                var v = parts[1].Trim().ToLowerInvariant();
-                if (k == "frame_rate") SelectCombo(FpsBox, v);
-                if (k == "stream_budget") SelectCombo(BudgetBox, v);
+                foreach (var raw in File.ReadAllLines(ini))
+                {
+                    var line = raw.Split(new[] { ';', '#' }, 2)[0].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+                    var parts = line.Split('=', 2);
+                    if (parts.Length != 2) continue;
+                    var k = parts[0].Trim().ToLowerInvariant();
+                    var v = parts[1].Trim().ToLowerInvariant();
+                    if (k == "frame_rate") SelectCombo(FpsBox, v);
+                    if (k == "stream_budget") SelectCombo(BudgetBox, v);
+                }
             }
         }
+        finally { _loading = false; }
+        UpdateSubtitle();
     }
 
     private static void SelectCombo(ComboBox box, string value)
@@ -73,6 +108,20 @@ public partial class MainWindow : Window
     private string SelectedText(ComboBox box) =>
         (box.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "";
 
+    private void QuickSetting_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading && IsLoaded) UpdateSubtitle();
+    }
+
+    private void UpdateSubtitle()
+    {
+        if (HeroSub == null) return;
+        var con = ConsoleBox.SelectedIndex == 0 ? "Series S" : "Series X";
+        var fps = SelectedText(FpsBox);
+        var bud = SelectedText(BudgetBox);
+        HeroSub.Text = $"{con} · {fps} FPS cap · stream budget {bud}";
+    }
+
     private void SaveConfig()
     {
         var gameDir = GameDirBox.Text.Trim();
@@ -81,18 +130,17 @@ public partial class MainWindow : Window
 
         var fps = SelectedText(FpsBox);
         var budget = SelectedText(BudgetBox);
-        var iniContent =
+        File.WriteAllText(Path.Combine(_root, "options.ini"),
             "; Doomsday Launcher options\r\n" +
             $"frame_rate = {fps}\r\n" +
-            $"stream_budget = {budget}\r\n";
-        File.WriteAllText(Path.Combine(_root, "options.ini"), iniContent);
+            $"stream_budget = {budget}\r\n");
     }
 
     private void Launch(string exeName)
     {
         if (_gameProc != null && !_gameProc.HasExited) return;
-
         SaveConfig();
+
         var gameDir = GameDirBox.Text.Trim();
         var titleExe = Path.Combine(gameDir, "game_scarlett_master.exe");
         if (!File.Exists(titleExe))
@@ -146,24 +194,14 @@ public partial class MainWindow : Window
         psi.Environment["LARP_DLSS_PATH"] = Path.Combine(_bin, "dlss");
         psi.Environment["LARP_FSR_PATH"] = Path.Combine(_bin, "fsr");
 
-        LogBox.Text = $"Starting {exeName} ({(seriesS ? "Series S" : "Series X")}, {fps} FPS, budget={budget})...\r\n";
-
         try
         {
             _gameProc = new Process { StartInfo = psi, EnableRaisingEvents = true };
             var logWriter = new StreamWriter(new FileStream(_logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
             object lockObj = new();
 
-            _gameProc.OutputDataReceived += (_, e) =>
-            {
-                if (e.Data == null) return;
-                lock (lockObj) { logWriter.WriteLine(e.Data); }
-            };
-            _gameProc.ErrorDataReceived += (_, e) =>
-            {
-                if (e.Data == null) return;
-                lock (lockObj) { logWriter.WriteLine(e.Data); }
-            };
+            _gameProc.OutputDataReceived += (_, e) => { if (e.Data != null) lock (lockObj) { logWriter.WriteLine(e.Data); } };
+            _gameProc.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (lockObj) { logWriter.WriteLine(e.Data); } };
             _gameProc.Exited += (_, _) =>
             {
                 lock (lockObj) { logWriter.Dispose(); }
@@ -187,25 +225,62 @@ public partial class MainWindow : Window
         PlayBtn.IsEnabled = !running;
         PlayOrigBtn.IsEnabled = !running;
         StopBtn.IsEnabled = running;
+        HeroEyebrow.Text = running ? "RUNNING" : "READY TO PLAY";
+        StatusDot.Fill = running ? new SolidColorBrush(Color.FromRgb(74, 222, 128)) : new SolidColorBrush(Color.FromRgb(34, 197, 94));
         StatusText.Text = running
-            ? $"Running ({_gameProc!.ProcessName}.exe PID {_gameProc.Id}) · Data & cache: {_root}"
-            : $"Ready · Data, cache, saves & logs: {_root}";
+            ? $"Running {_gameProc!.ProcessName}.exe (PID {_gameProc.Id})"
+            : $"Data, cache, saves & logs: {_root}";
 
-        if (File.Exists(_logPath))
+        if (!File.Exists(_logPath)) return;
+        try
         {
-            try
+            using var fs = new FileStream(_logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var sr = new StreamReader(fs);
+            var text = sr.ReadToEnd();
+            var lines = text.Split('\n');
+            var tail = string.Join("\n", lines.Skip(Math.Max(0, lines.Length - 80)));
+            if (LogBox.Text != tail)
             {
-                using var fs = new FileStream(_logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using var sr = new StreamReader(fs);
-                var lines = sr.ReadToEnd().Split('\n');
-                var tail = string.Join("\n", lines.Skip(Math.Max(0, lines.Length - 80)));
-                if (LogBox.Text != tail)
+                LogBox.Text = tail;
+                HomeLogBox.Text = tail;
+                LogBox.ScrollToEnd();
+                HomeLogBox.ScrollToEnd();
+            }
+
+            for (int i = lines.Length - 1; i >= Math.Max(0, lines.Length - 60); i--)
+            {
+                var l = lines[i];
+                var fm = Regex.Match(l, @"([0-9]+\.[0-9]+)\s+fps,\s+([0-9]+\.[0-9]+)\s+ms/frame");
+                if (fm.Success) { StatFps.Text = $"{fm.Groups[1].Value} fps"; break; }
+            }
+            for (int i = lines.Length - 1; i >= Math.Max(0, lines.Length - 60); i--)
+            {
+                var l = lines[i];
+                var mm = Regex.Match(l, @"committed\s+(\d+)\s+MB.*card's own\s+(\d+)\s+MB in use of a budget of\s+(\d+)\s+MB");
+                if (mm.Success)
                 {
-                    LogBox.Text = tail;
-                    LogBox.ScrollToEnd();
+                    StatRam.Text = $"{mm.Groups[1].Value} MB";
+                    StatVram.Text = $"{mm.Groups[2].Value}/{mm.Groups[3].Value} MB";
+                    break;
                 }
             }
-            catch { }
+        }
+        catch { }
+    }
+
+    private void RefreshSaves()
+    {
+        SavesList.Items.Clear();
+        var dir = Path.Combine(_root, "data", "7952987A", "saves", "0009000000000001", "00000000-0000-0000-0000-00007952987a");
+        if (!Directory.Exists(dir))
+        {
+            SavesList.Items.Add("No save containers found yet.");
+            return;
+        }
+        foreach (var d in Directory.GetDirectories(dir))
+        {
+            var info = new DirectoryInfo(d);
+            SavesList.Items.Add($"{info.Name}   (modified {info.LastWriteTime:yyyy-MM-dd HH:mm})");
         }
     }
 
