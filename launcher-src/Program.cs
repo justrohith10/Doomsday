@@ -46,15 +46,17 @@ public static class Program
 
 public sealed class DoomsdayWindow : Window
 {
-    private static readonly Brush BgDeep = Brush("#050806");
-    private static readonly Brush BgSide = Brush("#080F0A");
-    private static readonly Brush BgCard = Brush("#0C1610");
-    private static readonly Brush BgInput = Brush("#101E15");
-    private static readonly Brush BorderGreen = Brush("#1D442B");
+    private static readonly Brush BgDeep = Brush("#060A07");
+    private static readonly Brush BgSide = Brush("#09110C");
+    private static readonly Brush BgCard = Brush("#0D1711");
+    private static readonly Brush BgInputDark = Brush("#111F16");
+    private static readonly Brush BgComboLight = Brush("#DCFCE7");
+    private static readonly Brush TextBlack = Brush("#050806");
+    private static readonly Brush BorderGreen = Brush("#1F4B2F");
     private static readonly Brush AccentGreen = Brush("#22C55E");
     private static readonly Brush AccentLight = Brush("#4ADE80");
     private static readonly Brush TextMain = Brush("#E6F4EA");
-    private static readonly Brush TextMuted = Brush("#86A992");
+    private static readonly Brush TextMuted = Brush("#8AA995");
 
     private readonly string _root;
     private readonly string _bin;
@@ -64,16 +66,16 @@ public sealed class DoomsdayWindow : Window
     private bool _loading;
 
     private readonly Button[] _navBtns;
-    private readonly Grid _viewHome = new();
+    private readonly StackPanel _viewHome = new();
     private readonly StackPanel _viewSettings = new();
     private readonly Grid _viewLogs = new();
     private readonly Grid _viewSaves = new();
     private readonly StackPanel _viewHelp = new();
 
-    private readonly Ellipse _statusDot = new() { Width = 9, Height = 9, Fill = AccentGreen, Margin = new Thickness(0, 0, 8, 0) };
-    private readonly TextBlock _heroEyebrow = new() { Text = "READY TO PLAY", FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = AccentLight };
-    private readonly TextBlock _heroSub = new() { FontSize = 13, Foreground = TextMuted, Margin = new Thickness(0, 3, 0, 14) };
-    private readonly TextBlock _statusText = new() { FontSize = 12, Foreground = TextMuted, Margin = new Thickness(0, 10, 0, 0) };
+    private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, Fill = AccentGreen, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly TextBlock _heroEyebrow = new() { Text = "READY TO PLAY", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = AccentLight };
+    private readonly TextBlock _heroSub = new() { FontSize = 12.5, Foreground = TextMuted, Margin = new Thickness(0, 3, 0, 14) };
+    private readonly TextBlock _statusText = new() { FontSize = 11.5, Foreground = TextMuted, Margin = new Thickness(0, 10, 0, 0) };
 
     private readonly Button _playBtn;
     private readonly Button _playOrigBtn;
@@ -82,15 +84,16 @@ public sealed class DoomsdayWindow : Window
     private readonly ComboBox _consoleBox = new();
     private readonly ComboBox _fpsBox = new();
     private readonly ComboBox _budgetBox = new();
-    private readonly TextBox _gameDirBox = new() { Background = BgInput, Foreground = TextMain, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(9, 7, 9, 7), FontSize = 13 };
-    private readonly CheckBox _skipIntroBox = new() { Content = "Skip Intro (-skipToIIS)", IsChecked = false, Foreground = TextMain, FontSize = 13 };
+    private readonly TextBox _gameDirBox = new() { Background = BgInputDark, Foreground = TextMain, CaretBrush = AccentLight, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(9, 6, 9, 6), FontSize = 12.5 };
+    private readonly CheckBox _skipIntroBox = new() { Content = "Skip Intro (-skipToIIS)", IsChecked = false, Foreground = TextMain, FontSize = 12.5 };
+    private readonly TextBox _extraEnvBox = new() { Background = BgDeep, Foreground = TextMain, CaretBrush = AccentLight, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(8), FontFamily = new FontFamily("Consolas"), FontSize = 12, Height = 68, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
-    private readonly TextBlock _statFps = new() { Text = "–", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = AccentLight, Margin = new Thickness(0, 4, 0, 0) };
-    private readonly TextBlock _statVram = new() { Text = "–", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 4, 0, 0) };
-    private readonly TextBlock _statRam = new() { Text = "–", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 4, 0, 0) };
+    private readonly TextBlock _statFps = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = AccentLight, Margin = new Thickness(0, 3, 0, 0) };
+    private readonly TextBlock _statVram = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 3, 0, 0) };
+    private readonly TextBlock _statRam = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 3, 0, 0) };
+    private readonly TextBlock _statDraws = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 3, 0, 0) };
 
-    private readonly TextBox _homeLogBox = MakeLogBox(11.5);
-    private readonly TextBox _fullLogBox = MakeLogBox(12);
+    private readonly TextBox _fullLogBox = new() { Background = BgDeep, Foreground = Brush("#A7F3D0"), BorderBrush = BorderGreen, BorderThickness = new Thickness(1), FontFamily = new FontFamily("Consolas"), FontSize = 11.5, IsReadOnly = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.NoWrap };
     private readonly ListBox _savesList = new() { Background = BgDeep, Foreground = TextMain, BorderBrush = BorderGreen, FontFamily = new FontFamily("Consolas"), FontSize = 12 };
 
     public DoomsdayWindow()
@@ -100,10 +103,10 @@ public sealed class DoomsdayWindow : Window
         _logPath = Path.Combine(_root, "logs", "play.log");
 
         Title = "DOOMSDAY LAUNCHER";
-        Width = 940;
-        Height = 660;
-        MinWidth = 800;
-        MinHeight = 560;
+        Width = 840;
+        Height = 540;
+        MinWidth = 760;
+        MinHeight = 480;
         Background = BgDeep;
         Foreground = TextMain;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -116,25 +119,25 @@ public sealed class DoomsdayWindow : Window
 
         var navHome = MakeNavButton("Home");
         var navSettings = MakeNavButton("Settings");
-        var navLogs = MakeNavButton("Logs & Stats");
-        var navSaves = MakeNavButton("Saves & Data");
-        var navHelp = MakeNavButton("Help & Credits");
+        var navLogs = MakeNavButton("Logs");
+        var navSaves = MakeNavButton("Saves");
+        var navHelp = MakeNavButton("Help");
         _navBtns = new[] { navHome, navSettings, navLogs, navSaves, navHelp };
 
         var rootGrid = new Grid();
-        rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
+        rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
         rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         // Sidebar
-        var sideBorder = new Border { Background = BgSide, BorderBrush = BorderGreen, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(14, 18, 14, 18) };
+        var sideBorder = new Border { Background = BgSide, BorderBrush = BorderGreen, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(12, 16, 12, 16) };
         var sideDock = new DockPanel();
 
-        var brandRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 6, 22) };
+        var brandRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 6, 20) };
         var badge = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = Brush("#0D2616"), BorderBrush = AccentGreen, BorderThickness = new Thickness(1.5), Margin = new Thickness(0, 0, 10, 0) };
         badge.Child = new TextBlock { Text = "A", FontWeight = FontWeights.ExtraBold, FontSize = 15, Foreground = AccentLight, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var brandTxt = new StackPanel();
-        brandTxt.Children.Add(new TextBlock { Text = "DOOMSDAY", FontWeight = FontWeights.ExtraBold, FontSize = 15, Foreground = AccentGreen });
-        brandTxt.Children.Add(new TextBlock { Text = "GTA VI · PC", FontSize = 11, Foreground = TextMuted });
+        brandTxt.Children.Add(new TextBlock { Text = "DOOMSDAY", FontWeight = FontWeights.ExtraBold, FontSize = 14.5, Foreground = AccentGreen });
+        brandTxt.Children.Add(new TextBlock { Text = "GTA VI · PC", FontSize = 10.5, Foreground = TextMuted });
         brandRow.Children.Add(badge);
         brandRow.Children.Add(brandTxt);
         DockPanel.SetDock(brandRow, Dock.Top);
@@ -145,10 +148,10 @@ public sealed class DoomsdayWindow : Window
         DockPanel.SetDock(navStack, Dock.Top);
         sideDock.Children.Add(navStack);
 
-        var sideFoot = new Border { VerticalAlignment = VerticalAlignment.Bottom, Background = Brush("#0B140E"), BorderBrush = Brush("#193824"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10) };
+        var sideFoot = new Border { VerticalAlignment = VerticalAlignment.Bottom, Background = BgCard, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Padding = new Thickness(9) };
         var footStack = new StackPanel();
-        footStack.Children.Add(new TextBlock { Text = "BASED ON CNF-LARP", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = AccentGreen });
-        footStack.Children.Add(new TextBlock { Text = _root, FontSize = 10.5, Foreground = TextMuted, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, 0) });
+        footStack.Children.Add(new TextBlock { Text = "BASED ON CNF-LARP", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentGreen });
+        footStack.Children.Add(new TextBlock { Text = _root, FontSize = 10, Foreground = TextMuted, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) });
         sideFoot.Child = footStack;
         DockPanel.SetDock(sideFoot, Dock.Bottom);
         sideDock.Children.Add(sideFoot);
@@ -156,8 +159,8 @@ public sealed class DoomsdayWindow : Window
         Grid.SetColumn(sideBorder, 0);
         rootGrid.Children.Add(sideBorder);
 
-        // Main Area
-        var mainHost = new Grid { Margin = new Thickness(22) };
+        // Main Content
+        var mainHost = new Grid { Margin = new Thickness(20) };
         BuildHome();
         BuildSettings();
         BuildLogs();
@@ -186,19 +189,14 @@ public sealed class DoomsdayWindow : Window
 
     private void BuildHome()
     {
-        _viewHome.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _viewHome.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _viewHome.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _viewHome.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-        // Hero
-        var hero = MakeCard(new Thickness(22, 18, 22, 18), new Thickness(0, 0, 0, 14));
+        // Hero Card
+        var hero = MakeCard(new Thickness(20, 18, 20, 18), new Thickness(0, 0, 0, 12));
         var hs = new StackPanel();
         var eyeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
         eyeRow.Children.Add(_statusDot);
         eyeRow.Children.Add(_heroEyebrow);
         hs.Children.Add(eyeRow);
-        hs.Children.Add(new TextBlock { Text = "GTA VI · Doomsday", FontSize = 24, FontWeight = FontWeights.ExtraBold, Foreground = TextMain });
+        hs.Children.Add(new TextBlock { Text = "GTA VI · Doomsday", FontSize = 22, FontWeight = FontWeights.ExtraBold, Foreground = TextMain });
         hs.Children.Add(_heroSub);
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal };
         _playBtn.Margin = new Thickness(0, 0, 10, 0);
@@ -209,15 +207,14 @@ public sealed class DoomsdayWindow : Window
         hs.Children.Add(btnRow);
         hs.Children.Add(_statusText);
         hero.Child = hs;
-        Grid.SetRow(hero, 0);
         _viewHome.Children.Add(hero);
 
         // Quick Settings
-        var quick = MakeCard(new Thickness(16, 12, 16, 12), new Thickness(0, 0, 0, 14));
+        var quick = MakeCard(new Thickness(16, 12, 16, 14), new Thickness(0, 0, 0, 12));
         var qg = new Grid();
         for (int i = 0; i < 3; i++) qg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        StyleCombo(_consoleBox, new[] { "Series S (Recommended 8GB)", "Series X" }, 0);
+        StyleCombo(_consoleBox, new[] { "Series S (8GB)", "Series X" }, 0);
         StyleCombo(_fpsBox, new[] { "30", "40", "60" }, 2);
         StyleCombo(_budgetBox, new[] { "default", "2000", "2500", "3000", "3500" }, 0);
 
@@ -225,41 +222,37 @@ public sealed class DoomsdayWindow : Window
         qg.Children.Add(Labeled("Frame Rate Cap", _fpsBox, 1, new Thickness(5, 0, 5, 0)));
         qg.Children.Add(Labeled("Stream Budget (MB)", _budgetBox, 2, new Thickness(10, 0, 0, 0)));
         quick.Child = qg;
-        Grid.SetRow(quick, 1);
         _viewHome.Children.Add(quick);
 
-        // Stats Row
-        var statsGrid = new Grid { Margin = new Thickness(0, 0, 0, 14) };
-        for (int i = 0; i < 3; i++) statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        statsGrid.Children.Add(StatCard("LAST FPS", _statFps, 0, new Thickness(0, 0, 8, 0)));
-        statsGrid.Children.Add(StatCard("VRAM USAGE", _statVram, 1, new Thickness(4, 0, 4, 0)));
-        statsGrid.Children.Add(StatCard("COMMIT / RAM", _statRam, 2, new Thickness(8, 0, 0, 0)));
-        Grid.SetRow(statsGrid, 2);
+        // Compact 4-card Live Telemetry Strip
+        var statsGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        for (int i = 0; i < 4; i++) statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        statsGrid.Children.Add(StatCard("LAST FPS", _statFps, 0, new Thickness(0, 0, 6, 0)));
+        statsGrid.Children.Add(StatCard("VRAM", _statVram, 1, new Thickness(3, 0, 3, 0)));
+        statsGrid.Children.Add(StatCard("COMMIT", _statRam, 2, new Thickness(3, 0, 3, 0)));
+        statsGrid.Children.Add(StatCard("DRAWS/FRAME", _statDraws, 3, new Thickness(6, 0, 0, 0)));
         _viewHome.Children.Add(statsGrid);
 
-        // Log Preview
-        var logCard = MakeCard(new Thickness(12), new Thickness(0));
-        var lg = new Grid();
-        lg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        lg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var lt = new TextBlock { Text = "RECENT OUTPUT (logs\\play.log)", Foreground = AccentGreen, FontWeight = FontWeights.Bold, FontSize = 11.5, Margin = new Thickness(0, 0, 0, 6) };
-        Grid.SetRow(lt, 0);
-        Grid.SetRow(_homeLogBox, 1);
-        lg.Children.Add(lt);
-        lg.Children.Add(_homeLogBox);
-        logCard.Child = lg;
-        Grid.SetRow(logCard, 3);
-        _viewHome.Children.Add(logCard);
+        // Quick Tools Row
+        var tools = MakeCard(new Thickness(14, 10, 14, 10), new Thickness(0));
+        var toolRow = new StackPanel { Orientation = Orientation.Horizontal };
+        var bSaves = MakeGhostButton("Open Saves", (_, _) => OpenFolder(@"data\7952987A\saves")); bSaves.Margin = new Thickness(0, 0, 8, 0);
+        var bCache = MakeGhostButton("Open Cache", (_, _) => OpenFolder("cache")); bCache.Margin = new Thickness(0, 0, 8, 0);
+        var bLog = MakeGhostButton("Open play.log", (_, _) => OpenLog());
+        toolRow.Children.Add(bSaves);
+        toolRow.Children.Add(bCache);
+        toolRow.Children.Add(bLog);
+        tools.Child = toolRow;
+        _viewHome.Children.Add(tools);
     }
 
     private void BuildSettings()
     {
-        _viewSettings.Children.Add(new TextBlock { Text = "Settings", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 14) });
+        _viewSettings.Children.Add(new TextBlock { Text = "Settings", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 12) });
 
-        var dirCard = MakeCard(new Thickness(16), new Thickness(0, 0, 0, 12));
+        var dirCard = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
         var ds = new StackPanel();
         ds.Children.Add(new TextBlock { Text = "Game Package Folder (game-dir.txt)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 4) });
-        ds.Children.Add(new TextBlock { Text = "Folder containing game_scarlett_master.exe.", Foreground = TextMuted, FontSize = 12, Margin = new Thickness(0, 0, 0, 8) });
         var dg = new Grid();
         dg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         dg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -277,21 +270,21 @@ public sealed class DoomsdayWindow : Window
         dirCard.Child = ds;
         _viewSettings.Children.Add(dirCard);
 
-        var optCard = MakeCard(new Thickness(16), new Thickness(0, 0, 0, 12));
+        var optCard = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
         var os = new StackPanel();
         os.Children.Add(new TextBlock { Text = "Launch Options", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 8) });
         _skipIntroBox.Margin = new Thickness(0, 0, 0, 8);
         os.Children.Add(_skipIntroBox);
-        os.Children.Add(new TextBlock { Text = "Console Profile, Frame Rate Cap, and Stream Budget on Home are saved to options.ini at launch.", Foreground = TextMuted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        os.Children.Add(new TextBlock { Text = "In-game: F9 = Performance Panel · F10 = DLSS / FSR / Frame Gen Menu", Foreground = TextMuted, FontSize = 12 });
         optCard.Child = os;
         _viewSettings.Children.Add(optCard);
 
-        var gfxCard = MakeCard(new Thickness(16), new Thickness(0));
-        var gs = new StackPanel();
-        gs.Children.Add(new TextBlock { Text = "In-Game Menu (F9 / F10)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
-        gs.Children.Add(new TextBlock { Text = "Press F10 in-game for DLSS/FSR, quality mode, sharpening, Frame Gen, and Reflex. Press F9 for the FPS/VRAM/RAM overlay.", Foreground = TextMuted, FontSize = 12.5, TextWrapping = TextWrapping.Wrap });
-        gfxCard.Child = gs;
-        _viewSettings.Children.Add(gfxCard);
+        var envCard = MakeCard(new Thickness(14), new Thickness(0));
+        var es = new StackPanel();
+        es.Children.Add(new TextBlock { Text = "Extra Environment Variables (extra-env.txt, KEY=VALUE per line)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
+        es.Children.Add(_extraEnvBox);
+        envCard.Child = es;
+        _viewSettings.Children.Add(envCard);
     }
 
     private void BuildLogs()
@@ -300,21 +293,20 @@ public sealed class DoomsdayWindow : Window
         _viewLogs.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         _viewLogs.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var hdr = new TextBlock { Text = "Logs & Stats (logs\\play.log)", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 12) };
+        var hdr = new TextBlock { Text = "Logs (logs\\play.log)", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 10) };
         Grid.SetRow(hdr, 0);
         Grid.SetRow(_fullLogBox, 1);
-        var btn = MakeGhostButton("Open play.log in Notepad", (_, _) =>
-        {
-            if (File.Exists(_logPath)) Process.Start(new ProcessStartInfo(_logPath) { UseShellExecute = true });
-            else OpenFolder("logs");
-        });
-        btn.HorizontalAlignment = HorizontalAlignment.Right;
-        btn.Margin = new Thickness(0, 12, 0, 0);
-        Grid.SetRow(btn, 2);
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+        var bClear = MakeGhostButton("Clear View", (_, _) => _fullLogBox.Clear()); bClear.Margin = new Thickness(0, 0, 8, 0);
+        var bOpen = MakeGhostButton("Open play.log in Notepad", (_, _) => OpenLog());
+        row.Children.Add(bClear);
+        row.Children.Add(bOpen);
+        Grid.SetRow(row, 2);
 
         _viewLogs.Children.Add(hdr);
         _viewLogs.Children.Add(_fullLogBox);
-        _viewLogs.Children.Add(btn);
+        _viewLogs.Children.Add(row);
     }
 
     private void BuildSaves()
@@ -323,10 +315,10 @@ public sealed class DoomsdayWindow : Window
         _viewSaves.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         _viewSaves.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var hdr = new TextBlock { Text = "Saves & Data", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 12) };
+        var hdr = new TextBlock { Text = "Saves & Data", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 10) };
         Grid.SetRow(hdr, 0);
 
-        var card = MakeCard(new Thickness(14), new Thickness(0));
+        var card = MakeCard(new Thickness(12), new Thickness(0));
         var cg = new Grid();
         cg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         cg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -338,7 +330,7 @@ public sealed class DoomsdayWindow : Window
         card.Child = cg;
         Grid.SetRow(card, 1);
 
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
         var b1 = MakeGhostButton("Open Saves", (_, _) => OpenFolder(@"data\7952987A\saves")); b1.Margin = new Thickness(0, 0, 8, 0);
         var b2 = MakeGhostButton("Open Cache", (_, _) => OpenFolder("cache")); b2.Margin = new Thickness(0, 0, 8, 0);
         var b3 = MakeGhostButton("Open Data", (_, _) => OpenFolder("data"));
@@ -352,11 +344,11 @@ public sealed class DoomsdayWindow : Window
 
     private void BuildHelp()
     {
-        _viewHelp.Children.Add(new TextBlock { Text = "Help & Credits", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 14) });
+        _viewHelp.Children.Add(new TextBlock { Text = "Help & Credits", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 12) });
 
-        var c1 = MakeCard(new Thickness(16), new Thickness(0, 0, 0, 12));
+        var c1 = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
         var s1 = new StackPanel();
-        s1.Children.Add(new TextBlock { Text = "Notes", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
+        s1.Children.Add(new TextBlock { Text = "Tips", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
         s1.Children.Add(new TextBlock
         {
             Text = "• First launch translates shaders into cache\\ (takes a few minutes).\n• On 8 GB VRAM cards (RTX 4060 / 3070), use Series S and set Stream Budget to 2500 or 3000 if VRAM fills up.\n• On 16 GB RAM PCs, set Windows Page File to 32 GB to avoid out-of-memory crashes.",
@@ -365,12 +357,12 @@ public sealed class DoomsdayWindow : Window
         c1.Child = s1;
         _viewHelp.Children.Add(c1);
 
-        var c2 = MakeCard(new Thickness(16), new Thickness(0));
+        var c2 = MakeCard(new Thickness(14), new Thickness(0));
         var s2 = new StackPanel();
         s2.Children.Add(new TextBlock { Text = "Credits & License", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
         s2.Children.Add(new TextBlock
         {
-            Text = "Built on top of CNF-Larp and upstream VIctory / Leonida contributors. All core D3D12 translation, shader replacement, HLE, and memory-heap work comes from them. Distributed under LICENSE.",
+            Text = "Built on top of CNF-Larp and upstream VIctory / Leonida contributors. Distributed under LICENSE.",
             Foreground = TextMuted, FontSize = 12.5, TextWrapping = TextWrapping.Wrap
         });
         c2.Child = s2;
@@ -387,7 +379,7 @@ public sealed class DoomsdayWindow : Window
 
         foreach (var b in _navBtns)
         {
-            bool active = (b.Content as string) == tab || (b.Content as string)?.StartsWith(tab) == true;
+            bool active = string.Equals(b.Content as string, tab, StringComparison.Ordinal);
             b.Background = active ? Brush("#102417") : Brushes.Transparent;
             b.Foreground = active ? AccentLight : TextMuted;
         }
@@ -419,6 +411,9 @@ public sealed class DoomsdayWindow : Window
                     if (k == "stream_budget") SelectCombo(_budgetBox, v);
                 }
             }
+
+            var envFile = Path.Combine(_root, "extra-env.txt");
+            if (File.Exists(envFile)) _extraEnvBox.Text = File.ReadAllText(envFile);
         }
         finally { _loading = false; }
         UpdateSubtitle();
@@ -432,6 +427,8 @@ public sealed class DoomsdayWindow : Window
 
         File.WriteAllText(Path.Combine(_root, "options.ini"),
             $"frame_rate = {SelectedText(_fpsBox)}\r\nstream_budget = {SelectedText(_budgetBox)}\r\n");
+
+        File.WriteAllText(Path.Combine(_root, "extra-env.txt"), _extraEnvBox.Text.Trim());
     }
 
     private void Launch(string exeName)
@@ -491,6 +488,15 @@ public sealed class DoomsdayWindow : Window
         psi.Environment["LARP_DLSS_PATH"] = Path.Combine(_bin, "dlss");
         psi.Environment["LARP_FSR_PATH"] = Path.Combine(_bin, "fsr");
 
+        foreach (var raw in _extraEnvBox.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var t = raw.Trim();
+            if (t.StartsWith("#") || !t.Contains('=')) continue;
+            var kv = t.Split('=', 2);
+            if (!string.IsNullOrWhiteSpace(kv[0]))
+                psi.Environment[kv[0].Trim()] = kv[1].Trim();
+        }
+
         try
         {
             _gameProc = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -536,7 +542,7 @@ public sealed class DoomsdayWindow : Window
         _statusDot.Fill = running ? AccentLight : AccentGreen;
         _statusText.Text = running
             ? $"Running {_gameProc!.ProcessName}.exe (PID {_gameProc.Id})"
-            : $"Data, cache, saves & logs: {_root}";
+            : $"Data, cache & saves: {_root}";
 
         if (!File.Exists(_logPath)) return;
         try
@@ -544,23 +550,28 @@ public sealed class DoomsdayWindow : Window
             using var fs = new FileStream(_logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var sr = new StreamReader(fs);
             var lines = sr.ReadToEnd().Split('\n');
-            var tail = string.Join("\n", lines.Skip(Math.Max(0, lines.Length - 80)));
+            var tail = string.Join("\n", lines.Skip(Math.Max(0, lines.Length - 120)));
             if (_fullLogBox.Text != tail)
             {
                 _fullLogBox.Text = tail;
-                _homeLogBox.Text = tail;
                 _fullLogBox.ScrollToEnd();
-                _homeLogBox.ScrollToEnd();
             }
 
             for (int i = lines.Length - 1; i >= Math.Max(0, lines.Length - 60); i--)
             {
-                var fm = Regex.Match(lines[i], @"([0-9]+\.[0-9]+)\s+fps,\s+([0-9]+\.[0-9]+)\s+ms/frame");
-                if (fm.Success) { _statFps.Text = $"{fm.Groups[1].Value} fps"; break; }
+                var l = lines[i];
+                var fm = Regex.Match(l, @"([0-9]+\.[0-9]+)\s+fps,\s+([0-9]+\.[0-9]+)\s+ms/frame.*?(\d+)\s+draws/frame");
+                if (fm.Success)
+                {
+                    _statFps.Text = $"{fm.Groups[1].Value} fps";
+                    _statDraws.Text = fm.Groups[3].Value;
+                    break;
+                }
             }
             for (int i = lines.Length - 1; i >= Math.Max(0, lines.Length - 60); i--)
             {
-                var mm = Regex.Match(lines[i], @"committed\s+(\d+)\s+MB.*card's own\s+(\d+)\s+MB in use of a budget of\s+(\d+)\s+MB");
+                var l = lines[i];
+                var mm = Regex.Match(l, @"committed\s+(\d+)\s+MB.*card's own\s+(\d+)\s+MB in use of a budget of\s+(\d+)\s+MB");
                 if (mm.Success)
                 {
                     _statRam.Text = $"{mm.Groups[1].Value} MB";
@@ -597,15 +608,32 @@ public sealed class DoomsdayWindow : Window
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
     }
 
+    private void OpenLog()
+    {
+        if (File.Exists(_logPath)) Process.Start(new ProcessStartInfo(_logPath) { UseShellExecute = true });
+        else OpenFolder("logs");
+    }
+
     private void StyleCombo(ComboBox box, string[] items, int defaultIndex)
     {
-        box.Background = BgInput;
-        box.Foreground = TextMain;
-        box.BorderBrush = BorderGreen;
+        // High-contrast light mint background + black text so dropdown items and selected text are always readable
+        box.Background = BgComboLight;
+        box.Foreground = TextBlack;
+        box.BorderBrush = AccentGreen;
         box.BorderThickness = new Thickness(1);
         box.Padding = new Thickness(10, 6, 10, 6);
         box.FontSize = 13;
-        foreach (var item in items) box.Items.Add(item);
+        box.FontWeight = FontWeights.SemiBold;
+        foreach (var item in items)
+        {
+            box.Items.Add(new ComboBoxItem
+            {
+                Content = item,
+                Foreground = TextBlack,
+                Background = Brushes.White,
+                FontWeight = FontWeights.SemiBold
+            });
+        }
         box.SelectedIndex = defaultIndex;
         box.SelectionChanged += (_, _) => { if (!_loading && IsLoaded) UpdateSubtitle(); };
     }
@@ -614,7 +642,8 @@ public sealed class DoomsdayWindow : Window
     {
         for (int i = 0; i < box.Items.Count; i++)
         {
-            if (string.Equals(box.Items[i]?.ToString(), value, StringComparison.OrdinalIgnoreCase))
+            var txt = (box.Items[i] as ComboBoxItem)?.Content?.ToString() ?? box.Items[i]?.ToString();
+            if (string.Equals(txt, value, StringComparison.OrdinalIgnoreCase))
             {
                 box.SelectedIndex = i;
                 return;
@@ -622,7 +651,8 @@ public sealed class DoomsdayWindow : Window
         }
     }
 
-    private static string SelectedText(ComboBox box) => box.SelectedItem?.ToString() ?? "";
+    private static string SelectedText(ComboBox box) =>
+        (box.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? box.SelectedItem?.ToString() ?? "";
 
     private static StackPanel Labeled(string label, UIElement control, int col, Thickness margin)
     {
@@ -635,9 +665,9 @@ public sealed class DoomsdayWindow : Window
 
     private static Border StatCard(string label, TextBlock valueBlock, int col, Thickness margin)
     {
-        var b = MakeCard(new Thickness(14), margin);
+        var b = MakeCard(new Thickness(12, 10, 12, 10), margin);
         var sp = new StackPanel();
-        sp.Children.Add(new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = TextMuted });
+        sp.Children.Add(new TextBlock { Text = label, FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = TextMuted });
         sp.Children.Add(valueBlock);
         b.Child = sp;
         Grid.SetColumn(b, col);
@@ -647,26 +677,23 @@ public sealed class DoomsdayWindow : Window
     private static Border MakeCard(Thickness pad, Thickness margin) =>
         new() { Background = BgCard, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = pad, Margin = margin };
 
-    private static TextBox MakeLogBox(double fontSize) =>
-        new() { Background = BgDeep, Foreground = Brush("#A7F3D0"), BorderBrush = Brush("#193824"), BorderThickness = new Thickness(1), FontFamily = new FontFamily("Consolas"), FontSize = fontSize, IsReadOnly = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.NoWrap };
-
     private Button MakeNavButton(string label)
     {
         var b = new Button { Content = label, Background = Brushes.Transparent, Foreground = TextMuted, FontWeight = FontWeights.SemiBold, FontSize = 13.5, Padding = new Thickness(14, 10, 14, 10), HorizontalContentAlignment = HorizontalAlignment.Left, BorderThickness = new Thickness(0), Margin = new Thickness(0, 2, 0, 2) };
-        b.Click += (_, _) => ShowTab(label.Split(' ')[0]);
+        b.Click += (_, _) => ShowTab(label);
         return b;
     }
 
     private static Button MakePrimaryButton(string text, RoutedEventHandler onClick)
     {
-        var b = new Button { Content = text, Background = AccentGreen, Foreground = Brush("#041208"), FontWeight = FontWeights.Bold, FontSize = 14, Padding = new Thickness(20, 10, 20, 10), BorderThickness = new Thickness(0) };
+        var b = new Button { Content = text, Background = AccentGreen, Foreground = TextBlack, FontWeight = FontWeights.Bold, FontSize = 13.5, Padding = new Thickness(18, 9, 18, 9), BorderThickness = new Thickness(0) };
         b.Click += onClick;
         return b;
     }
 
     private static Button MakeGhostButton(string text, RoutedEventHandler onClick)
     {
-        var b = new Button { Content = text, Background = Brush("#0F1B13"), Foreground = Brush("#A7F3D0"), FontWeight = FontWeights.SemiBold, FontSize = 12.5, Padding = new Thickness(14, 8, 14, 8), BorderBrush = Brush("#225435"), BorderThickness = new Thickness(1) };
+        var b = new Button { Content = text, Background = Brush("#0F1B13"), Foreground = Brush("#A7F3D0"), FontWeight = FontWeights.SemiBold, FontSize = 12, Padding = new Thickness(13, 7, 13, 7), BorderBrush = Brush("#225435"), BorderThickness = new Thickness(1) };
         b.Click += onClick;
         return b;
     }
