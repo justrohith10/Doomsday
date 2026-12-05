@@ -74,8 +74,8 @@ public sealed class DoomsdayWindow : Window
 
     private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, Fill = AccentGreen, Margin = new Thickness(0, 0, 8, 0) };
     private readonly TextBlock _heroEyebrow = new() { Text = "READY TO PLAY", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = AccentLight };
-    private readonly TextBlock _heroSub = new() { FontSize = 12.5, Foreground = TextMuted, Margin = new Thickness(0, 3, 0, 14) };
-    private readonly TextBlock _statusText = new() { FontSize = 11.5, Foreground = TextMuted, Margin = new Thickness(0, 10, 0, 0) };
+    private readonly TextBlock _heroSub = new() { FontSize = 12.5, Foreground = TextMuted, Margin = new Thickness(0, 3, 0, 12) };
+    private readonly TextBlock _statusText = new() { FontSize = 11.5, Foreground = TextMuted, Margin = new Thickness(0, 8, 0, 0) };
 
     private readonly Button _playBtn;
     private readonly Button _playOrigBtn;
@@ -86,7 +86,7 @@ public sealed class DoomsdayWindow : Window
     private readonly ComboBox _budgetBox = new();
     private readonly TextBox _gameDirBox = new() { Background = BgInputDark, Foreground = TextMain, CaretBrush = AccentLight, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(9, 6, 9, 6), FontSize = 12.5 };
     private readonly CheckBox _skipIntroBox = new() { Content = "Skip Intro (-skipToIIS)", IsChecked = false, Foreground = TextMain, FontSize = 12.5 };
-    private readonly TextBox _extraEnvBox = new() { Background = BgDeep, Foreground = TextMain, CaretBrush = AccentLight, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(8), FontFamily = new FontFamily("Consolas"), FontSize = 12, Height = 68, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBox _extraEnvBox = new() { Background = BgDeep, Foreground = TextMain, CaretBrush = AccentLight, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(8), FontFamily = new FontFamily("Consolas"), FontSize = 12, Height = 80, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
     private readonly TextBlock _statFps = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = AccentLight, Margin = new Thickness(0, 3, 0, 0) };
     private readonly TextBlock _statVram = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 3, 0, 0) };
@@ -103,10 +103,10 @@ public sealed class DoomsdayWindow : Window
         _logPath = Path.Combine(_root, "logs", "play.log");
 
         Title = "DOOMSDAY LAUNCHER";
-        Width = 840;
-        Height = 540;
-        MinWidth = 760;
-        MinHeight = 480;
+        Width = 860;
+        Height = 580;
+        MinWidth = 780;
+        MinHeight = 520;
         Background = BgDeep;
         Foreground = TextMain;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -114,7 +114,7 @@ public sealed class DoomsdayWindow : Window
 
         _playBtn = MakePrimaryButton("PLAY DOOMSDAY", (_, _) => Launch(File.Exists(Path.Combine(_bin, "doomsday.exe")) ? "doomsday.exe" : "larp.exe"));
         _playOrigBtn = MakeGhostButton("Play (Backup)", (_, _) => Launch("larp.exe"));
-        _stopBtn = MakeGhostButton("Close Game", (_, _) => StopGame());
+        _stopBtn = MakeStopButton("Close Game", (_, _) => StopGame());
         _stopBtn.IsEnabled = false;
 
         var navHome = MakeNavButton("Home");
@@ -151,7 +151,7 @@ public sealed class DoomsdayWindow : Window
         var sideFoot = new Border { VerticalAlignment = VerticalAlignment.Bottom, Background = BgCard, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Padding = new Thickness(9) };
         var footStack = new StackPanel();
         footStack.Children.Add(new TextBlock { Text = "BASED ON CNF-LARP", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentGreen });
-        footStack.Children.Add(new TextBlock { Text = _root, FontSize = 10, Foreground = TextMuted, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) });
+        footStack.Children.Add(new TextBlock { Text = "Portable Build", FontSize = 10, Foreground = TextMuted, Margin = new Thickness(0, 2, 0, 0) });
         sideFoot.Child = footStack;
         DockPanel.SetDock(sideFoot, Dock.Bottom);
         sideDock.Children.Add(sideFoot);
@@ -190,9 +190,9 @@ public sealed class DoomsdayWindow : Window
     private void BuildHome()
     {
         // Hero Card
-        var hero = MakeCard(new Thickness(20, 18, 20, 18), new Thickness(0, 0, 0, 12));
+        var hero = MakeCard(new Thickness(20, 16, 20, 16), new Thickness(0, 0, 0, 12));
         var hs = new StackPanel();
-        var eyeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        var eyeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
         eyeRow.Children.Add(_statusDot);
         eyeRow.Children.Add(_heroEyebrow);
         hs.Children.Add(eyeRow);
@@ -208,6 +208,28 @@ public sealed class DoomsdayWindow : Window
         hs.Children.Add(_statusText);
         hero.Child = hs;
         _viewHome.Children.Add(hero);
+
+        // Game Folder Picker directly on Home
+        var dirCard = MakeCard(new Thickness(16, 11, 16, 11), new Thickness(0, 0, 0, 12));
+        var ds = new StackPanel();
+        ds.Children.Add(new TextBlock { Text = "GTA VI Game Folder (game_scarlett_master.exe)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, FontSize = 12, Margin = new Thickness(0, 0, 0, 6) });
+        var dg = new Grid();
+        dg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        dg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        dg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_gameDirBox, 0);
+        var browse = MakeGhostButton("Browse...", (_, _) => BrowseGameDir());
+        browse.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(browse, 1);
+        var autoBtn = MakeGhostButton("Auto-Find", (_, _) => AutoFindGameDir(notifyIfMissing: true));
+        autoBtn.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(autoBtn, 2);
+        dg.Children.Add(_gameDirBox);
+        dg.Children.Add(browse);
+        dg.Children.Add(autoBtn);
+        ds.Children.Add(dg);
+        dirCard.Child = ds;
+        _viewHome.Children.Add(dirCard);
 
         // Quick Settings
         var quick = MakeCard(new Thickness(16, 12, 16, 14), new Thickness(0, 0, 0, 12));
@@ -249,26 +271,6 @@ public sealed class DoomsdayWindow : Window
     private void BuildSettings()
     {
         _viewSettings.Children.Add(new TextBlock { Text = "Settings", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 12) });
-
-        var dirCard = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
-        var ds = new StackPanel();
-        ds.Children.Add(new TextBlock { Text = "Game Package Folder (game-dir.txt)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 4) });
-        var dg = new Grid();
-        dg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        dg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(_gameDirBox, 0);
-        var browse = MakeGhostButton("Browse...", (_, _) =>
-        {
-            var dlg = new OpenFileDialog { Title = "Select game_scarlett_master.exe", Filter = "game_scarlett_master.exe|game_scarlett_master.exe|All files|*.*" };
-            if (dlg.ShowDialog() == true) _gameDirBox.Text = Path.GetDirectoryName(dlg.FileName) ?? _gameDirBox.Text;
-        });
-        browse.Margin = new Thickness(10, 0, 0, 0);
-        Grid.SetColumn(browse, 1);
-        dg.Children.Add(_gameDirBox);
-        dg.Children.Add(browse);
-        ds.Children.Add(dg);
-        dirCard.Child = ds;
-        _viewSettings.Children.Add(dirCard);
 
         var optCard = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
         var os = new StackPanel();
@@ -348,10 +350,10 @@ public sealed class DoomsdayWindow : Window
 
         var c1 = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
         var s1 = new StackPanel();
-        s1.Children.Add(new TextBlock { Text = "Tips", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
+        s1.Children.Add(new TextBlock { Text = "Setup & Tips", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
         s1.Children.Add(new TextBlock
         {
-            Text = "• First launch translates shaders into cache\\ (takes a few minutes).\n• On 8 GB VRAM cards (RTX 4060 / 3070), use Series S and set Stream Budget to 2500 or 3000 if VRAM fills up.\n• On 16 GB RAM PCs, set Windows Page File to 32 GB to avoid out-of-memory crashes.",
+            Text = "• Place this launcher folder on an SSD and pick your GTA VI folder (game_scarlett_master.exe) using Browse... or Auto-Find.\n• First launch translates shaders into cache\\ (takes a few minutes).\n• On 8 GB VRAM cards (RTX 4060 / 3070), use Series S and set Stream Budget to 2500 or 3000 if VRAM fills up.\n• On 16 GB RAM PCs, set Windows Page File to 32 GB to avoid out-of-memory crashes.",
             Foreground = TextMuted, FontSize = 12.5, TextWrapping = TextWrapping.Wrap
         });
         c1.Child = s1;
@@ -367,6 +369,39 @@ public sealed class DoomsdayWindow : Window
         });
         c2.Child = s2;
         _viewHelp.Children.Add(c2);
+    }
+
+    private void BrowseGameDir()
+    {
+        var dlg = new OpenFileDialog { Title = "Select game_scarlett_master.exe", Filter = "game_scarlett_master.exe|game_scarlett_master.exe|All files|*.*" };
+        if (dlg.ShowDialog() == true)
+        {
+            _gameDirBox.Text = Path.GetDirectoryName(dlg.FileName) ?? _gameDirBox.Text;
+            SaveConfig();
+        }
+    }
+
+    private void AutoFindGameDir(bool notifyIfMissing)
+    {
+        var candidates = new[]
+        {
+            _root,
+            Directory.GetParent(_root)?.FullName ?? "",
+            @"C:\GTA6", @"D:\GTA6", @"E:\GTA6", @"F:\GTA6",
+            @"C:\Games\GTA6", @"D:\Games\GTA6", @"E:\Games\GTA6", @"F:\Games\GTA6",
+            @"C:\Games\GTA VI", @"D:\Games\GTA VI", @"E:\Games\GTA VI", @"F:\Games\GTA VI"
+        };
+        foreach (var dir in candidates.Where(d => !string.IsNullOrWhiteSpace(d)))
+        {
+            if (File.Exists(Path.Combine(dir, "game_scarlett_master.exe")))
+            {
+                _gameDirBox.Text = dir;
+                SaveConfig();
+                return;
+            }
+        }
+        if (notifyIfMissing)
+            MessageBox.Show("Could not auto-find game_scarlett_master.exe. Please click Browse... and select it.", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void ShowTab(string tab)
@@ -392,9 +427,17 @@ public sealed class DoomsdayWindow : Window
         try
         {
             var gameDirFile = Path.Combine(_root, "game-dir.txt");
-            _gameDirBox.Text = File.Exists(gameDirFile)
-                ? (File.ReadLines(gameDirFile).FirstOrDefault()?.Trim() ?? @"F:\GTA6")
-                : @"F:\GTA6";
+            var saved = File.Exists(gameDirFile) ? (File.ReadLines(gameDirFile).FirstOrDefault()?.Trim() ?? "") : "";
+            if (!string.IsNullOrEmpty(saved) && File.Exists(Path.Combine(saved, "game_scarlett_master.exe")))
+            {
+                _gameDirBox.Text = saved;
+            }
+            else
+            {
+                AutoFindGameDir(notifyIfMissing: false);
+                if (string.IsNullOrWhiteSpace(_gameDirBox.Text))
+                    _gameDirBox.Text = saved;
+            }
 
             var ini = Path.Combine(_root, "options.ini");
             if (File.Exists(ini))
@@ -440,7 +483,7 @@ public sealed class DoomsdayWindow : Window
         var titleExe = Path.Combine(gameDir, "game_scarlett_master.exe");
         if (!File.Exists(titleExe))
         {
-            MessageBox.Show($"game_scarlett_master.exe not found in:\n{gameDir}", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("game_scarlett_master.exe not found. Please click Browse... on Home to select your GTA VI folder.", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -538,11 +581,13 @@ public sealed class DoomsdayWindow : Window
         _playBtn.IsEnabled = !running;
         _playOrigBtn.IsEnabled = !running;
         _stopBtn.IsEnabled = running;
+        _stopBtn.Foreground = running ? Brush("#FCA5A5") : Brush("#94A3B8");
+        _stopBtn.BorderBrush = running ? Brush("#DC2626") : Brush("#334155");
         _heroEyebrow.Text = running ? "RUNNING" : "READY TO PLAY";
         _statusDot.Fill = running ? AccentLight : AccentGreen;
         _statusText.Text = running
             ? $"Running {_gameProc!.ProcessName}.exe (PID {_gameProc.Id})"
-            : $"Data, cache & saves: {_root}";
+            : "Data, cache & saves stored locally in this launcher folder";
 
         if (!File.Exists(_logPath)) return;
         try
@@ -616,7 +661,6 @@ public sealed class DoomsdayWindow : Window
 
     private void StyleCombo(ComboBox box, string[] items, int defaultIndex)
     {
-        // High-contrast light mint background + black text so dropdown items and selected text are always readable
         box.Background = BgComboLight;
         box.Foreground = TextBlack;
         box.BorderBrush = AccentGreen;
@@ -694,6 +738,13 @@ public sealed class DoomsdayWindow : Window
     private static Button MakeGhostButton(string text, RoutedEventHandler onClick)
     {
         var b = new Button { Content = text, Background = Brush("#0F1B13"), Foreground = Brush("#A7F3D0"), FontWeight = FontWeights.SemiBold, FontSize = 12, Padding = new Thickness(13, 7, 13, 7), BorderBrush = Brush("#225435"), BorderThickness = new Thickness(1) };
+        b.Click += onClick;
+        return b;
+    }
+
+    private static Button MakeStopButton(string text, RoutedEventHandler onClick)
+    {
+        var b = new Button { Content = text, Background = Brush("#1A0D0E"), Foreground = Brush("#94A3B8"), FontWeight = FontWeights.SemiBold, FontSize = 12, Padding = new Thickness(13, 7, 13, 7), BorderBrush = Brush("#334155"), BorderThickness = new Thickness(1) };
         b.Click += onClick;
         return b;
     }
