@@ -1,0 +1,15 @@
+# Runtime & user data (never commit)
+/data/
+/cache/
+/logs/
+/game-dir.txt
+/bin/
+/DoomsdayLauncher.exe
+/DoomsdayLauncher.pdb
+
+# Build artifacts
+/src/target/
+/launcher-src/bin/
+/launcher-src/obj/
+*.log
+*.tmp
