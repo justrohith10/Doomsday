@@ -78,9 +78,9 @@ public sealed class DoomsdayWindow : Window
     private readonly TextBlock _statusText = new() { FontSize = 11.5, Foreground = TextMuted, Margin = new Thickness(0, 8, 0, 0) };
 
     private readonly Button _playBtn;
-    private readonly Button _playOrigBtn;
     private readonly Button _stopBtn;
 
+    private readonly ComboBox _runtimeBox = new();
     private readonly ComboBox _consoleBox = new();
     private readonly ComboBox _fpsBox = new();
     private readonly ComboBox _budgetBox = new();
@@ -112,8 +112,7 @@ public sealed class DoomsdayWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = new FontFamily("Segoe UI");
 
-        _playBtn = MakePrimaryButton("PLAY DOOMSDAY", (_, _) => Launch(File.Exists(Path.Combine(_bin, "doomsday.exe")) ? "doomsday.exe" : "larp.exe"));
-        _playOrigBtn = MakeGhostButton("Play (Backup)", (_, _) => Launch("larp.exe"));
+        _playBtn = MakePrimaryButton("PLAY", (_, _) => LaunchSelected());
         _stopBtn = MakeStopButton("Close Game", (_, _) => StopGame());
         _stopBtn.IsEnabled = false;
 
@@ -200,9 +199,7 @@ public sealed class DoomsdayWindow : Window
         hs.Children.Add(_heroSub);
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal };
         _playBtn.Margin = new Thickness(0, 0, 10, 0);
-        _playOrigBtn.Margin = new Thickness(0, 0, 10, 0);
         btnRow.Children.Add(_playBtn);
-        btnRow.Children.Add(_playOrigBtn);
         btnRow.Children.Add(_stopBtn);
         hs.Children.Add(btnRow);
         hs.Children.Add(_statusText);
@@ -234,15 +231,17 @@ public sealed class DoomsdayWindow : Window
         // Quick Settings
         var quick = MakeCard(new Thickness(16, 12, 16, 14), new Thickness(0, 0, 0, 12));
         var qg = new Grid();
-        for (int i = 0; i < 3; i++) qg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (int i = 0; i < 4; i++) qg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
+        StyleCombo(_runtimeBox, new[] { "Doomsday", "Larp (Backup)", "Mandy (Phone)" }, 0);
         StyleCombo(_consoleBox, new[] { "Series S (8GB)", "Series X" }, 0);
         StyleCombo(_fpsBox, new[] { "30", "40", "60" }, 2);
-        StyleCombo(_budgetBox, new[] { "default", "2000", "2500", "3000", "3500" }, 0);
+        StyleCombo(_budgetBox, new[] { "default", "2000", "2500", "3000", "3500" }, 2);
 
-        qg.Children.Add(Labeled("Console Profile", _consoleBox, 0, new Thickness(0, 0, 10, 0)));
-        qg.Children.Add(Labeled("Frame Rate Cap", _fpsBox, 1, new Thickness(5, 0, 5, 0)));
-        qg.Children.Add(Labeled("Stream Budget (MB)", _budgetBox, 2, new Thickness(10, 0, 0, 0)));
+        qg.Children.Add(Labeled("Build / Launcher", _runtimeBox, 0, new Thickness(0, 0, 8, 0)));
+        qg.Children.Add(Labeled("Console Profile", _consoleBox, 1, new Thickness(4, 0, 4, 0)));
+        qg.Children.Add(Labeled("Frame Rate Cap", _fpsBox, 2, new Thickness(4, 0, 4, 0)));
+        qg.Children.Add(Labeled("Stream Budget (MB)", _budgetBox, 3, new Thickness(8, 0, 0, 0)));
         quick.Child = qg;
         _viewHome.Children.Add(quick);
 
@@ -474,6 +473,62 @@ public sealed class DoomsdayWindow : Window
         File.WriteAllText(Path.Combine(_root, "extra-env.txt"), _extraEnvBox.Text.Trim());
     }
 
+    private void LaunchSelected()
+    {
+        var choice = _runtimeBox.SelectedIndex;
+        if (choice == 2)
+        {
+            LaunchMandy();
+            return;
+        }
+        var exe = choice == 1 ? "larp.exe" : (File.Exists(Path.Combine(_bin, "doomsday.exe")) ? "doomsday.exe" : "larp.exe");
+        Launch(exe);
+    }
+
+    private void LaunchMandy()
+    {
+        if (_gameProc != null && !_gameProc.HasExited) return;
+        SaveConfig();
+
+        var gameDir = _gameDirBox.Text.Trim();
+        var titleExe = Path.Combine(gameDir, "game_scarlett_master.exe");
+        if (!File.Exists(titleExe))
+        {
+            MessageBox.Show("game_scarlett_master.exe not found. Please click Browse... on Home to select your GTA VI folder.", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var localMandy = Path.Combine(_root, "mandy", "d3d12", "scripts", "play-nvidia.ps1");
+        var parentMandy = Path.Combine(Directory.GetParent(_root)?.FullName ?? "", "mandy", "d3d12", "scripts", "play-nvidia.ps1");
+        var script = File.Exists(localMandy) ? localMandy : (File.Exists(parentMandy) ? parentMandy : "");
+        if (string.IsNullOrEmpty(script))
+        {
+            MessageBox.Show("Mandy runtime not found (expected mandy\\d3d12\\scripts\\play-nvidia.ps1 beside or inside this folder).", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var seriesXArg = _consoleBox.SelectedIndex == 1 ? " -SeriesX" : "";
+        var psi = new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" -Exe \"{titleExe}\" -Build release -Dlss quality -FrameGen 2 -Log{seriesXArg}",
+            WorkingDirectory = Path.GetDirectoryName(Path.GetDirectoryName(script)!)!,
+            UseShellExecute = false,
+            CreateNoWindow = false
+        };
+        try
+        {
+            _gameProc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            _gameProc.Exited += (_, _) => Dispatcher.Invoke(RefreshState);
+            _gameProc.Start();
+            RefreshState();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Failed to start Mandy:\n{ex.Message}", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void Launch(string exeName)
     {
         if (_gameProc != null && !_gameProc.HasExited) return;
@@ -579,7 +634,6 @@ public sealed class DoomsdayWindow : Window
     {
         bool running = _gameProc != null && !_gameProc.HasExited;
         _playBtn.IsEnabled = !running;
-        _playOrigBtn.IsEnabled = !running;
         _stopBtn.IsEnabled = running;
         _stopBtn.Foreground = running ? Brush("#FCA5A5") : Brush("#94A3B8");
         _stopBtn.BorderBrush = running ? Brush("#DC2626") : Brush("#334155");
@@ -642,8 +696,9 @@ public sealed class DoomsdayWindow : Window
 
     private void UpdateSubtitle()
     {
+        var rt = SelectedText(_runtimeBox);
         var con = _consoleBox.SelectedIndex == 0 ? "Series S" : "Series X";
-        _heroSub.Text = $"{con} · {SelectedText(_fpsBox)} FPS cap · stream budget {SelectedText(_budgetBox)}";
+        _heroSub.Text = $"{rt} · {con} · {SelectedText(_fpsBox)} FPS cap · stream budget {SelectedText(_budgetBox)}";
     }
 
     private void OpenFolder(string rel)
