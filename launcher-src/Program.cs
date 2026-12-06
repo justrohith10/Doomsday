@@ -62,25 +62,55 @@ public sealed class DoomsdayWindow : Window
     private static readonly Brush TextMain = Brush("#E6F4EA");
     private static readonly Brush TextMuted = Brush("#8AA995");
 
+    private static readonly string[] BuildNames =
+    {
+        "Doomsday (CNF)",
+        "CNF-Larp (Backup)",
+        "VIctory-NVIDIA (11.28)",
+        "Foxhound (v0.8.2)"
+    };
+    private static readonly string[] BuildBadges =
+    {
+        "#2 BuildWatch · DLSS/FSR/FG",
+        "Upstream CNF Backup",
+        "NVIDIA Tuned · F1/F3",
+        "Lightweight · v0.8.2"
+    };
+    private static readonly Color[] SeriesColors =
+    {
+        Color.FromRgb(34, 197, 94),
+        Color.FromRgb(56, 189, 248),
+        Color.FromRgb(250, 204, 21),
+        Color.FromRgb(244, 114, 182)
+    };
+
     private readonly string _root;
     private readonly string _bin;
     private readonly string _logPath;
+    private readonly string _benchPath;
+    private readonly PcSpecs _specs;
+
     private Process? _gameProc;
+    private string _activeSessionBuild = "";
+    private DateTime _activeSessionStartUtc;
     private DispatcherTimer? _timer;
     private bool _loading;
+    private int _selectedBuildIndex;
 
     private readonly Button[] _navBtns;
-    private readonly StackPanel _viewHome = new();
-    private readonly StackPanel _viewSettings = new();
+    private readonly ScrollViewer _viewHome = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly ScrollViewer _viewCompare = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly ScrollViewer _viewSettings = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly Grid _viewLogs = new();
     private readonly Grid _viewSaves = new();
-    private readonly StackPanel _viewHelp = new();
+    private readonly ScrollViewer _viewHelp = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
     private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, Fill = AccentGreen, Margin = new Thickness(0, 0, 8, 0) };
     private readonly TextBlock _heroEyebrow = new() { Text = "READY TO PLAY", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = AccentLight };
-    private readonly TextBlock _heroSub = new() { FontSize = 12.5, Foreground = TextMuted, Margin = new Thickness(0, 3, 0, 12) };
+    private readonly TextBlock _heroSub = new() { FontSize = 12.5, Foreground = TextMuted, Margin = new Thickness(0, 3, 0, 10) };
     private readonly TextBlock _statusText = new() { FontSize = 11.5, Foreground = TextMuted, Margin = new Thickness(0, 8, 0, 0) };
 
+    private readonly Button[] _buildCardBtns = new Button[4];
     private readonly Button _playBtn;
     private readonly Button _stopBtn;
 
@@ -88,14 +118,24 @@ public sealed class DoomsdayWindow : Window
     private readonly ComboBox _consoleBox = new();
     private readonly ComboBox _fpsBox = new();
     private readonly ComboBox _budgetBox = new();
+    private readonly ComboBox _upscalerQuickBox = new();
     private readonly TextBox _gameDirBox = new() { Background = BgInputDark, Foreground = TextMain, CaretBrush = AccentLight, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(9, 6, 9, 6), FontSize = 12.5 };
     private readonly CheckBox _skipIntroBox = new() { Content = "Skip Intro (-skipToIIS)", IsChecked = false, Foreground = TextMain, FontSize = 12.5 };
-    private readonly TextBox _extraEnvBox = new() { Background = BgDeep, Foreground = TextMain, CaretBrush = AccentLight, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(8), FontFamily = new FontFamily("Consolas"), FontSize = 12, Height = 80, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBox _extraEnvBox = new() { Background = BgDeep, Foreground = TextMain, CaretBrush = AccentLight, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(8), FontFamily = new FontFamily("Consolas"), FontSize = 12, Height = 76, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+
+    private readonly Dictionary<string, ComboBox> _optionCombos = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TextBox _watchReportBox = new() { Background = BgDeep, Foreground = Brush("#D1FAE5"), BorderBrush = BorderGreen, BorderThickness = new Thickness(1), Padding = new Thickness(10), FontFamily = new FontFamily("Consolas"), FontSize = 11.5, Height = 190, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBlock _presetStatus = new() { FontSize = 11.5, Foreground = AccentLight, Margin = new Thickness(0, 6, 0, 0) };
 
     private readonly TextBlock _statFps = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = AccentLight, Margin = new Thickness(0, 3, 0, 0) };
     private readonly TextBlock _statVram = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 3, 0, 0) };
     private readonly TextBlock _statRam = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 3, 0, 0) };
     private readonly TextBlock _statDraws = new() { Text = "–", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 3, 0, 0) };
+
+    private readonly StackPanel _compareTableHost = new();
+    private readonly Canvas _barChartCanvas = new() { Height = 180, Background = BgDeep };
+    private readonly Canvas _lineChartCanvas = new() { Height = 210, Background = BgDeep };
+    private readonly TextBlock _compareSummaryText = new() { FontSize = 12, Foreground = TextMuted, Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap };
 
     private readonly TextBox _fullLogBox = new() { Background = BgDeep, Foreground = Brush("#A7F3D0"), BorderBrush = BorderGreen, BorderThickness = new Thickness(1), FontFamily = new FontFamily("Consolas"), FontSize = 11.5, IsReadOnly = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.NoWrap };
     private readonly ListBox _savesList = new() { Background = BgDeep, Foreground = TextMain, BorderBrush = BorderGreen, FontFamily = new FontFamily("Consolas"), FontSize = 12 };
@@ -105,27 +145,30 @@ public sealed class DoomsdayWindow : Window
         _root = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         _bin = Path.Combine(_root, "bin");
         _logPath = Path.Combine(_root, "logs", "play.log");
+        _benchPath = Path.Combine(_root, "logs", "benchmarks.json");
+        _specs = PcSpecs.Detect();
 
         Title = "DOOMSDAY LAUNCHER";
-        Width = 880;
-        Height = 590;
-        MinWidth = 780;
-        MinHeight = 520;
+        Width = 980;
+        Height = 680;
+        MinWidth = 860;
+        MinHeight = 580;
         Background = BgDeep;
         Foreground = TextMain;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = new FontFamily("Segoe UI");
 
-        _playBtn = MakePrimaryButton("PLAY", (_, _) => LaunchSelected());
+        _playBtn = MakePrimaryButton("PLAY · Doomsday (CNF)", (_, _) => LaunchSelected());
         _stopBtn = MakeStopButton("Close Game", (_, _) => StopGame());
         _stopBtn.IsEnabled = false;
 
         var navHome = MakeNavButton("Home");
+        var navCompare = MakeNavButton("Compare");
         var navSettings = MakeNavButton("Settings");
         var navLogs = MakeNavButton("Logs");
         var navSaves = MakeNavButton("Saves");
         var navHelp = MakeNavButton("Help");
-        _navBtns = new[] { navHome, navSettings, navLogs, navSaves, navHelp };
+        _navBtns = new[] { navHome, navCompare, navSettings, navLogs, navSaves, navHelp };
 
         var rootGrid = new Grid();
         rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
@@ -154,7 +197,7 @@ public sealed class DoomsdayWindow : Window
         var sideFoot = new Border { VerticalAlignment = VerticalAlignment.Bottom, Background = BgCard, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Padding = new Thickness(9) };
         var footStack = new StackPanel();
         footStack.Children.Add(new TextBlock { Text = "MULTI-BUILD LAUNCHER", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentGreen });
-        footStack.Children.Add(new TextBlock { Text = "Portable Build", FontSize = 10, Foreground = TextMuted, Margin = new Thickness(0, 2, 0, 0) });
+        footStack.Children.Add(new TextBlock { Text = $"{_specs.GpuVendor} · {_specs.VramGb:F0}GB VRAM", FontSize = 10, Foreground = TextMuted, Margin = new Thickness(0, 2, 0, 0) });
         sideFoot.Child = footStack;
         DockPanel.SetDock(sideFoot, Dock.Bottom);
         sideDock.Children.Add(sideFoot);
@@ -165,11 +208,13 @@ public sealed class DoomsdayWindow : Window
         // Main Content
         var mainHost = new Grid { Margin = new Thickness(20) };
         BuildHome();
+        BuildCompare();
         BuildSettings();
         BuildLogs();
         BuildSaves();
         BuildHelp();
         mainHost.Children.Add(_viewHome);
+        mainHost.Children.Add(_viewCompare);
         mainHost.Children.Add(_viewSettings);
         mainHost.Children.Add(_viewLogs);
         mainHost.Children.Add(_viewSaves);
@@ -182,6 +227,7 @@ public sealed class DoomsdayWindow : Window
         Loaded += (_, _) =>
         {
             LoadConfig();
+            ImportPlayLogIfMissing();
             ShowTab("Home");
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
             _timer.Tick += (_, _) => RefreshState();
@@ -192,26 +238,57 @@ public sealed class DoomsdayWindow : Window
 
     private void BuildHome()
     {
-        // Hero Card
-        var hero = MakeCard(new Thickness(20, 16, 20, 16), new Thickness(0, 0, 0, 12));
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 4, 0) };
+
+        // Hero Card with Prominent 4-Build Selector right above PLAY
+        var hero = MakeCard(new Thickness(18, 16, 18, 16), new Thickness(0, 0, 0, 12));
         var hs = new StackPanel();
         var eyeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
         eyeRow.Children.Add(_statusDot);
         eyeRow.Children.Add(_heroEyebrow);
         hs.Children.Add(eyeRow);
-        hs.Children.Add(new TextBlock { Text = "GTA VI · Doomsday", FontSize = 22, FontWeight = FontWeights.ExtraBold, Foreground = TextMain });
+        hs.Children.Add(new TextBlock { Text = "GTA VI · Multi-Build Launcher", FontSize = 21, FontWeight = FontWeights.ExtraBold, Foreground = TextMain });
         hs.Children.Add(_heroSub);
+
+        hs.Children.Add(new TextBlock { Text = "SELECT BUILD TO LAUNCH:", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = AccentGreen, Margin = new Thickness(0, 2, 0, 6) });
+        var buildGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        for (int i = 0; i < 4; i++)
+        {
+            buildGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            int idx = i;
+            var cardStack = new StackPanel();
+            cardStack.Children.Add(new TextBlock { Text = BuildNames[i], FontWeight = FontWeights.Bold, FontSize = 12, Foreground = TextMain, TextTrimming = TextTrimming.CharacterEllipsis });
+            cardStack.Children.Add(new TextBlock { Text = BuildBadges[i], FontSize = 10, Foreground = TextMuted, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+
+            var b = new Button
+            {
+                Content = cardStack,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = i == 0 ? new Thickness(0, 0, 4, 0) : i == 3 ? new Thickness(4, 0, 0, 0) : new Thickness(4, 0, 4, 0),
+                BorderThickness = new Thickness(1.5),
+                Cursor = Cursors.Hand
+            };
+            b.Click += (_, _) => SetSelectedBuild(idx);
+            Grid.SetColumn(b, i);
+            _buildCardBtns[i] = b;
+            buildGrid.Children.Add(b);
+        }
+        hs.Children.Add(buildGrid);
+
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal };
         _playBtn.Margin = new Thickness(0, 0, 10, 0);
         _stopBtn.Margin = new Thickness(0, 0, 10, 0);
-        var fixQuick = MakeGhostButton("Fix Saves", (_, _) => FixSaves());
+        var fixQuick = MakeGhostButton("Fix Saves", (_, _) => FixSaves()); fixQuick.Margin = new Thickness(0, 0, 8, 0);
+        var cmpQuick = MakeGhostButton("Compare Builds", (_, _) => ShowTab("Compare"));
         btnRow.Children.Add(_playBtn);
         btnRow.Children.Add(_stopBtn);
         btnRow.Children.Add(fixQuick);
+        btnRow.Children.Add(cmpQuick);
         hs.Children.Add(btnRow);
         hs.Children.Add(_statusText);
         hero.Child = hs;
-        _viewHome.Children.Add(hero);
+        panel.Children.Add(hero);
 
         // Game Folder Picker directly on Home
         var dirCard = MakeCard(new Thickness(16, 11, 16, 11), new Thickness(0, 0, 0, 12));
@@ -233,24 +310,29 @@ public sealed class DoomsdayWindow : Window
         dg.Children.Add(autoBtn);
         ds.Children.Add(dg);
         dirCard.Child = ds;
-        _viewHome.Children.Add(dirCard);
+        panel.Children.Add(dirCard);
 
-        // Quick Settings (4 columns: Build, Console, FPS, Stream Budget)
+        // Quick Settings
         var quick = MakeCard(new Thickness(16, 12, 16, 14), new Thickness(0, 0, 0, 12));
         var qg = new Grid();
         for (int i = 0; i < 4; i++) qg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        StyleCombo(_runtimeBox, new[] { "Doomsday (CNF)", "CNF-Larp (Backup)", "VIctory-NVIDIA (11.28)", "Foxhound (v0.8.2)" }, 0);
+        StyleCombo(_runtimeBox, BuildNames, 0);
+        _runtimeBox.SelectionChanged += (_, _) => { if (!_loading && _runtimeBox.SelectedIndex >= 0) SetSelectedBuild(_runtimeBox.SelectedIndex); };
         StyleCombo(_consoleBox, new[] { "Series S (8GB)", "Series X" }, 0);
         StyleCombo(_fpsBox, new[] { "30", "40", "60" }, 2);
         StyleCombo(_budgetBox, new[] { "default", "2000", "2500", "3000", "3500" }, 2);
+        StyleCombo(_upscalerQuickBox, new[] { "off", "dlss", "fsr" }, 1);
+        _fpsBox.SelectionChanged += (_, _) => SyncQuickToOption("frame_rate", _fpsBox);
+        _budgetBox.SelectionChanged += (_, _) => SyncQuickToOption("stream_budget", _budgetBox);
+        _upscalerQuickBox.SelectionChanged += (_, _) => SyncQuickToOption("upscaler", _upscalerQuickBox);
 
-        qg.Children.Add(Labeled("Build / Launcher", _runtimeBox, 0, new Thickness(0, 0, 8, 0)));
-        qg.Children.Add(Labeled("Console Profile", _consoleBox, 1, new Thickness(4, 0, 4, 0)));
-        qg.Children.Add(Labeled("Frame Rate Cap", _fpsBox, 2, new Thickness(4, 0, 4, 0)));
-        qg.Children.Add(Labeled("Stream Budget (MB)", _budgetBox, 3, new Thickness(8, 0, 0, 0)));
+        qg.Children.Add(Labeled("Console Profile", _consoleBox, 0, new Thickness(0, 0, 8, 0)));
+        qg.Children.Add(Labeled("Frame Rate Cap", _fpsBox, 1, new Thickness(4, 0, 4, 0)));
+        qg.Children.Add(Labeled("Stream Budget (MB)", _budgetBox, 2, new Thickness(4, 0, 4, 0)));
+        qg.Children.Add(Labeled("Upscaler (DLSS/FSR)", _upscalerQuickBox, 3, new Thickness(8, 0, 0, 0)));
         quick.Child = qg;
-        _viewHome.Children.Add(quick);
+        panel.Children.Add(quick);
 
         // Compact 4-card Live Telemetry Strip
         var statsGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
@@ -259,40 +341,155 @@ public sealed class DoomsdayWindow : Window
         statsGrid.Children.Add(StatCard("VRAM", _statVram, 1, new Thickness(3, 0, 3, 0)));
         statsGrid.Children.Add(StatCard("COMMIT", _statRam, 2, new Thickness(3, 0, 3, 0)));
         statsGrid.Children.Add(StatCard("DRAWS/FRAME", _statDraws, 3, new Thickness(6, 0, 0, 0)));
-        _viewHome.Children.Add(statsGrid);
+        panel.Children.Add(statsGrid);
 
         // Quick Tools Row
         var tools = MakeCard(new Thickness(14, 10, 14, 10), new Thickness(0));
         var toolRow = new StackPanel { Orientation = Orientation.Horizontal };
         var bSaves = MakeGhostButton("Open Saves", (_, _) => OpenFolder(@"data\7952987A\saves")); bSaves.Margin = new Thickness(0, 0, 8, 0);
         var bCache = MakeGhostButton("Open Cache", (_, _) => OpenFolder("cache")); bCache.Margin = new Thickness(0, 0, 8, 0);
-        var bLog = MakeGhostButton("Open play.log", (_, _) => OpenLog());
+        var bLog = MakeGhostButton("Open play.log", (_, _) => OpenLog()); bLog.Margin = new Thickness(0, 0, 8, 0);
+        var bOpt = MakeGhostButton("Optimize Settings for My PC", (_, _) => ApplyOptimizedPreset());
         toolRow.Children.Add(bSaves);
         toolRow.Children.Add(bCache);
         toolRow.Children.Add(bLog);
+        toolRow.Children.Add(bOpt);
         tools.Child = toolRow;
-        _viewHome.Children.Add(tools);
+        panel.Children.Add(tools);
+
+        _viewHome.Content = panel;
+    }
+
+    private void BuildCompare()
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 4, 0) };
+        var topRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        topRow.Children.Add(new TextBlock { Text = "Build Performance Comparison", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain });
+        var btnBar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var bImp = MakeGhostButton("Record Current play.log", (_, _) => { ImportPlayLogAsSession(); RefreshCompareView(); }); bImp.Margin = new Thickness(0, 0, 8, 0);
+        var bClr = MakeStopButton("Clear History", (_, _) => { BenchmarkStore.Save(_benchPath, new List<SessionRecord>()); RefreshCompareView(); });
+        btnBar.Children.Add(bImp);
+        btnBar.Children.Add(bClr);
+        topRow.Children.Add(btnBar);
+        panel.Children.Add(topRow);
+
+        panel.Children.Add(_compareSummaryText);
+
+        var tableCard = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 12));
+        var ts = new StackPanel();
+        ts.Children.Add(new TextBlock { Text = "Recorded Build Stats (Auto-recorded from every play session)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 8) });
+        ts.Children.Add(_compareTableHost);
+        tableCard.Child = ts;
+        panel.Children.Add(tableCard);
+
+        var barCard = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 12));
+        var bs = new StackPanel();
+        bs.Children.Add(new TextBlock { Text = "Average & Max FPS by Build", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 8) });
+        bs.Children.Add(_barChartCanvas);
+        barCard.Child = bs;
+        panel.Children.Add(barCard);
+
+        var lineCard = MakeCard(new Thickness(14), new Thickness(0));
+        var ls = new StackPanel();
+        ls.Children.Add(new TextBlock { Text = "FPS Timeline Graph (Session Progress 0% → 100%)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 8) });
+        ls.Children.Add(_lineChartCanvas);
+        lineCard.Child = ls;
+        panel.Children.Add(lineCard);
+
+        _viewCompare.Content = panel;
+        SizeChanged += (_, _) => { if (_viewCompare.Visibility == Visibility.Visible) RefreshCompareView(); };
     }
 
     private void BuildSettings()
     {
-        _viewSettings.Children.Add(new TextBlock { Text = "Settings", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 12) });
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 4, 0) };
+        panel.Children.Add(new TextBlock { Text = "Settings & F10 Graphics Control", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 10) });
 
+        // PC Specs + Presets Card
+        var specCard = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
+        var ss = new StackPanel();
+        ss.Children.Add(new TextBlock { Text = "Detected PC Hardware & Presets (Saved to options.ini)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 4) });
+        ss.Children.Add(new TextBlock { Text = _specs.Summary, Foreground = TextMain, FontSize = 12.5, Margin = new Thickness(0, 0, 0, 10) });
+        var pRow = new StackPanel { Orientation = Orientation.Horizontal };
+        var bOpt = MakePrimaryButton("Optimized (Best FPS for My PC)", (_, _) => ApplyOptimizedPreset()); bOpt.Margin = new Thickness(0, 0, 8, 0);
+        var bDef = MakeGhostButton("Default (Title Defaults)", (_, _) => ApplyDefaultPreset()); bDef.Margin = new Thickness(0, 0, 8, 0);
+        var bSave = MakeGhostButton("Save Manual Changes", (_, _) => { SaveConfig(); _presetStatus.Text = "Saved all settings to options.ini and launcher config."; });
+        pRow.Children.Add(bOpt);
+        pRow.Children.Add(bDef);
+        pRow.Children.Add(bSave);
+        ss.Children.Add(pRow);
+        ss.Children.Add(_presetStatus);
+        specCard.Child = ss;
+        panel.Children.Add(specCard);
+
+        // PortWatch & BuildWatch Live Analyzer Card
+        var watchCard = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
+        var ws = new StackPanel();
+        var wHdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        wHdr.Children.Add(new TextBlock { Text = "PortWatch & BuildWatch Live Rank + PC Suitability", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, VerticalAlignment = VerticalAlignment.Center });
+        var bCheckWatch = MakeGhostButton("Check PortWatch & BuildWatch", async (_, _) =>
+        {
+            _watchReportBox.Text = "Fetching live rankings from buildwatch.online & portwatch-vi.xyz...";
+            _watchReportBox.Text = await WatchAnalyzer.AnalyzeAsync(_specs);
+        });
+        bCheckWatch.HorizontalAlignment = HorizontalAlignment.Right;
+        wHdr.Children.Add(bCheckWatch);
+        ws.Children.Add(wHdr);
+        _watchReportBox.Text = $"PC Specs: {_specs.Summary}\r\nClick 'Check PortWatch & BuildWatch' to fetch live build rankings, playability %, and the best build recommendation for your hardware.";
+        ws.Children.Add(_watchReportBox);
+        watchCard.Child = ws;
+        panel.Children.Add(watchCard);
+
+        // Grouped F10 / options.ini Settings
+        foreach (var grp in OptionsCatalog.All.GroupBy(s => s.Group))
+        {
+            var card = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
+            var cs = new StackPanel();
+            cs.Children.Add(new TextBlock { Text = grp.Key, FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 8) });
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var items = grp.ToList();
+            int rows = (items.Count + 2) / 3;
+            for (int r = 0; r < rows; r++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                var def = items[i];
+                var cb = new ComboBox();
+                StyleCombo(cb, def.Choices, 0);
+                cb.SelectionChanged += (_, _) =>
+                {
+                    if (_loading) return;
+                    if (def.Key == "frame_rate") SelectCombo(_fpsBox, SelectedText(cb));
+                    if (def.Key == "stream_budget") SelectCombo(_budgetBox, SelectedText(cb));
+                    if (def.Key == "upscaler") SelectCombo(_upscalerQuickBox, SelectedText(cb));
+                    SaveConfig();
+                };
+                _optionCombos[def.Key] = cb;
+
+                var cell = Labeled(def.Label, cb, i % 3, new Thickness(4, 0, 4, 8));
+                Grid.SetRow(cell, i / 3);
+                grid.Children.Add(cell);
+            }
+            cs.Children.Add(grid);
+            card.Child = cs;
+            panel.Children.Add(card);
+        }
+
+        // Launch Options & Extra Env
         var optCard = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
         var os = new StackPanel();
-        os.Children.Add(new TextBlock { Text = "Launch Options", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 8) });
+        os.Children.Add(new TextBlock { Text = "Launch Options & Extra Env (extra-env.txt)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 8) });
         _skipIntroBox.Margin = new Thickness(0, 0, 0, 8);
         os.Children.Add(_skipIntroBox);
-        os.Children.Add(new TextBlock { Text = "CNF/Doomsday in-game: F9 = Performance Panel · F10 = DLSS / FSR / Frame Gen Menu.\nVIctory-NVIDIA in-game: F1 = Menu · F3 = Panel.", Foreground = TextMuted, FontSize = 12 });
+        os.Children.Add(_extraEnvBox);
         optCard.Child = os;
-        _viewSettings.Children.Add(optCard);
+        panel.Children.Add(optCard);
 
-        var envCard = MakeCard(new Thickness(14), new Thickness(0));
-        var es = new StackPanel();
-        es.Children.Add(new TextBlock { Text = "Extra Environment Variables (extra-env.txt, KEY=VALUE per line)", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
-        es.Children.Add(_extraEnvBox);
-        envCard.Child = es;
-        _viewSettings.Children.Add(envCard);
+        _viewSettings.Content = panel;
     }
 
     private void BuildLogs()
@@ -327,7 +524,6 @@ public sealed class DoomsdayWindow : Window
         var hdr = new TextBlock { Text = "Saves & Data", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 10) };
         Grid.SetRow(hdr, 0);
 
-        // Drag & Drop Save .zip Zone
         var dropZone = new Border
         {
             Background = Brush("#0B1910"),
@@ -358,121 +554,179 @@ public sealed class DoomsdayWindow : Window
         dropZone.Drop += (_, e) =>
         {
             dropZone.Background = Brush("#0B1910");
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
             {
                 var zip = files.FirstOrDefault(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
                 if (zip != null) ImportSaveZip(zip);
-                else MessageBox.Show("Please drop a .zip file containing save folders.", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Information);
+                else MessageBox.Show("Please drop a .zip file containing save containers.", "Doomsday Saves", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         };
         dropZone.MouseLeftButtonUp += (_, _) =>
         {
-            var dlg = new OpenFileDialog { Title = "Select Save .zip", Filter = "Save archives (*.zip)|*.zip" };
+            var dlg = new OpenFileDialog { Title = "Select Save .zip", Filter = "Zip archives (*.zip)|*.zip|All files|*.*" };
             if (dlg.ShowDialog() == true) ImportSaveZip(dlg.FileName);
         };
         Grid.SetRow(dropZone, 1);
 
-        var card = MakeCard(new Thickness(12), new Thickness(0));
-        var cg = new Grid();
-        cg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        cg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var st = new TextBlock { Text = "Installed Save Containers (data\\7952987A\\saves)", Foreground = AccentGreen, FontWeight = FontWeights.Bold, FontSize = 12, Margin = new Thickness(0, 0, 0, 8) };
-        Grid.SetRow(st, 0);
-        Grid.SetRow(_savesList, 1);
-        cg.Children.Add(st);
-        cg.Children.Add(_savesList);
-        card.Child = cg;
-        Grid.SetRow(card, 2);
+        Grid.SetRow(_savesList, 2);
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
-        var bFix = MakePrimaryButton("Fix", (_, _) => FixSaves()); bFix.Padding = new Thickness(16, 7, 16, 7); bFix.Margin = new Thickness(0, 0, 8, 0);
-        var b1 = MakeGhostButton("Open Saves", (_, _) => OpenFolder(@"data\7952987A\saves")); b1.Margin = new Thickness(0, 0, 8, 0);
-        var b2 = MakeGhostButton("Open Cache", (_, _) => OpenFolder("cache")); b2.Margin = new Thickness(0, 0, 8, 0);
-        var b3 = MakeGhostButton("Open Data", (_, _) => OpenFolder("data"));
-        row.Children.Add(bFix); row.Children.Add(b1); row.Children.Add(b2); row.Children.Add(b3);
+        var bFix = MakePrimaryButton("Fix", (_, _) => FixSaves()); bFix.Margin = new Thickness(0, 0, 8, 0);
+        var bBak = MakeGhostButton("Backup", (_, _) => BackupSaves(SavesSlotDir(), "manual-backup", notify: true)); bBak.Margin = new Thickness(0, 0, 8, 0);
+        var bRef = MakeGhostButton("Refresh", (_, _) => RefreshSaves()); bRef.Margin = new Thickness(0, 0, 8, 0);
+        var bOpen = MakeGhostButton("Open Folder", (_, _) => OpenFolder(@"data\7952987A\saves"));
+        row.Children.Add(bFix);
+        row.Children.Add(bBak);
+        row.Children.Add(bRef);
+        row.Children.Add(bOpen);
         Grid.SetRow(row, 3);
 
         _viewSaves.Children.Add(hdr);
         _viewSaves.Children.Add(dropZone);
-        _viewSaves.Children.Add(card);
+        _viewSaves.Children.Add(_savesList);
         _viewSaves.Children.Add(row);
     }
 
     private void BuildHelp()
     {
-        _viewHelp.Children.Add(new TextBlock { Text = "Help & Credits", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 12) });
-
-        var c1 = MakeCard(new Thickness(14), new Thickness(0, 0, 0, 10));
-        var s1 = new StackPanel();
-        s1.Children.Add(new TextBlock { Text = "Setup & Tips", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
-        s1.Children.Add(new TextBlock
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 4, 0) };
+        panel.Children.Add(new TextBlock { Text = "Help & Controls", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 12) });
+        var c = MakeCard(new Thickness(16), new Thickness(0));
+        c.Child = new TextBlock
         {
-            Text = "• Place this launcher folder on an SSD and pick your GTA VI folder (game_scarlett_master.exe) using Browse... or Auto-Find.\n• Switch between Doomsday (CNF), CNF-Larp (Backup), VIctory-NVIDIA (11.28), and Foxhound (v0.8.2) on Home.\n• If saving/autosaving fails, click Fix on Home or Saves.\n• On 16 GB RAM PCs, set Windows Page File to 32 GB to avoid out-of-memory crashes.",
-            Foreground = TextMuted, FontSize = 12.5, TextWrapping = TextWrapping.Wrap
-        });
-        c1.Child = s1;
-        _viewHelp.Children.Add(c1);
-
-        var c2 = MakeCard(new Thickness(14), new Thickness(0));
-        var s2 = new StackPanel();
-        s2.Children.Add(new TextBlock { Text = "Credits & License", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
-        s2.Children.Add(new TextBlock
-        {
-            Text = "Includes runtimes from CNF-Larp, VIctory-NVIDIA (trustno1-coder), Foxhound (readmet3xt-lab), and NVIDIA Streamline/DLSS. Distributed under LICENSE.",
-            Foreground = TextMuted, FontSize = 12.5, TextWrapping = TextWrapping.Wrap
-        });
-        c2.Child = s2;
-        _viewHelp.Children.Add(c2);
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = TextMain,
+            FontSize = 13,
+            LineHeight = 22,
+            Text =
+                "1. Pick a build on Home (Doomsday CNF, CNF-Larp, VIctory-NVIDIA 11.28, or Foxhound v0.8.2).\n" +
+                "2. Select your GTA VI folder containing game_scarlett_master.exe (Browse... or Auto-Find).\n" +
+                "3. Open Settings to configure all F10 DLSS / FSR / Frame Gen / Quality options, click Optimized for your PC, or check live PortWatch & BuildWatch rankings.\n" +
+                "4. Play different builds and open Compare to view per-build FPS averages, min/max, and graphs.\n" +
+                "5. If the game cannot save, click Fix Saves (Home) or Fix (Saves) to repair save container hashes.\n" +
+                "6. Drag & drop any save .zip onto the Saves tab to install it automatically.\n\n" +
+                "In-game hotkeys:\n" +
+                "• Doomsday / CNF-Larp: F9 = Performance Panel · F10 = Settings Menu\n" +
+                "• VIctory-NVIDIA: F1 = Menu · F3 = Panel"
+        };
+        panel.Children.Add(c);
+        _viewHelp.Content = panel;
     }
 
-    private string SavesSlotDir() =>
-        Path.Combine(_root, "data", "7952987A", "saves", "0009000000000001", "00000000-0000-0000-0000-00007952987a");
+    private void SetSelectedBuild(int idx)
+    {
+        if (idx < 0 || idx >= BuildNames.Length) idx = 0;
+        _selectedBuildIndex = idx;
+        if (_runtimeBox.SelectedIndex != idx) _runtimeBox.SelectedIndex = idx;
+        _playBtn.Content = $"PLAY · {BuildNames[idx]}";
+
+        for (int i = 0; i < _buildCardBtns.Length; i++)
+        {
+            var b = _buildCardBtns[i];
+            if (b == null) continue;
+            bool sel = i == idx;
+            b.Background = sel ? Brush("#13321E") : BgInputDark;
+            b.BorderBrush = sel ? AccentLight : BorderGreen;
+        }
+        UpdateSubtitle();
+        if (!_loading && IsLoaded) SaveConfig();
+    }
+
+    private void SyncQuickToOption(string key, ComboBox quickBox)
+    {
+        if (_loading) return;
+        if (_optionCombos.TryGetValue(key, out var target))
+        {
+            _loading = true;
+            SelectCombo(target, SelectedText(quickBox));
+            _loading = false;
+        }
+        SaveConfig();
+    }
+
+    private void ApplyDefaultPreset()
+    {
+        ApplyOptionsDict(OptionsCatalog.GetDefaultOptions());
+        _presetStatus.Text = "Applied Title Default settings to options.ini.";
+    }
+
+    private void ApplyOptimizedPreset()
+    {
+        ApplyOptionsDict(OptionsCatalog.GetOptimizedOptions(_specs));
+        _presetStatus.Text = $"Applied Optimized settings for {_specs.GpuName} ({_specs.VramGb:F1} GB VRAM, {_specs.RamGb:F0} GB RAM).";
+    }
+
+    private void ApplyOptionsDict(Dictionary<string, string> opts)
+    {
+        _loading = true;
+        try
+        {
+            foreach (var kv in opts)
+            {
+                if (_optionCombos.TryGetValue(kv.Key, out var cb))
+                    SelectCombo(cb, kv.Value);
+            }
+            if (opts.TryGetValue("frame_rate", out var fr)) SelectCombo(_fpsBox, fr);
+            if (opts.TryGetValue("stream_budget", out var sb)) SelectCombo(_budgetBox, sb);
+            if (opts.TryGetValue("upscaler", out var up)) SelectCombo(_upscalerQuickBox, up);
+        }
+        finally { _loading = false; }
+        SaveConfig();
+        UpdateSubtitle();
+    }
+
+    private string SavesSlotDir() => Path.Combine(_root, "data", "7952987A", "saves");
+
+    private static string ComputeContainerFolderName(string containerName)
+    {
+        const ulong offset = 14695981039346656037UL;
+        const ulong prime = 1099511628211UL;
+        ulong h = offset;
+        foreach (byte b in Encoding.UTF8.GetBytes(containerName))
+        {
+            h ^= b;
+            h *= prime;
+        }
+        return h.ToString("X16");
+    }
 
     private static string? ReadManifestContainerName(string manifestPath)
     {
         try
         {
             var bytes = File.ReadAllBytes(manifestPath);
-            if (bytes.Length < 4) return null;
-            int len = BitConverter.ToInt32(bytes, 0);
-            if (len <= 0 || 4 + len > bytes.Length) return null;
-            return Encoding.UTF8.GetString(bytes, 4, len);
+            int idx = 0;
+            while (idx < bytes.Length - 4)
+            {
+                if (bytes[idx] == (byte)'S' && bytes[idx + 1] == (byte)'A' && bytes[idx + 2] == (byte)'R' && bytes[idx + 3] == (byte)'C')
+                {
+                    int end = idx;
+                    while (end < bytes.Length && bytes[end] >= 0x20 && bytes[end] <= 0x7E) end++;
+                    var s = Encoding.ASCII.GetString(bytes, idx, end - idx).Trim();
+                    if (s.Length >= 5 && s.Length <= 32) return s;
+                }
+                idx++;
+            }
         }
-        catch { return null; }
+        catch { }
+        return null;
     }
 
-    private static string ComputeContainerFolderName(string containerName)
-    {
-        ulong h = 0xcbf29ce484222325UL;
-        foreach (byte b in Encoding.UTF8.GetBytes(containerName))
-            h = (h ^ b) * 0x100000001b3UL;
-
-        var sb = new StringBuilder();
-        foreach (byte b in Encoding.UTF8.GetBytes(containerName))
-        {
-            char c = (char)b;
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
-                sb.Append(c);
-            else
-                sb.Append($"%{b:X2}");
-        }
-        var readable = sb.ToString();
-        if (readable.Length > 100) readable = readable[..100];
-        return $"{readable}~{h:x16}";
-    }
-
-    private void BackupSaves(string slotDir, string label)
+    private void BackupSaves(string slotDir, string tag, bool notify = false)
     {
         if (!Directory.Exists(slotDir)) return;
-        var bak = Path.Combine(_root, "data", "7952987A", $"saves-backup-{label}-{DateTime.Now:yyyyMMdd-HHmmss}");
-        CopyDirectory(slotDir, bak);
+        var parent = Directory.GetParent(slotDir)!.FullName;
+        var dst = Path.Combine(parent, $"saves-{tag}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        CopyDirectory(slotDir, dst);
+        if (notify)
+            MessageBox.Show($"Saves backed up to:\n{dst}", "Doomsday Backup", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private static void CopyDirectory(string src, string dst)
     {
         Directory.CreateDirectory(dst);
         foreach (var file in Directory.GetFiles(src))
-            File.Copy(file, Path.Combine(dst, Path.GetFileName(file)), overwrite: true);
+            File.Copy(file, Path.Combine(dst, Path.GetFileName(file)), true);
         foreach (var dir in Directory.GetDirectories(src))
             CopyDirectory(dir, Path.Combine(dst, Path.GetFileName(dir)));
     }
@@ -484,20 +738,28 @@ public sealed class DoomsdayWindow : Window
         BackupSaves(slotDir, "before-fix");
 
         var actions = new List<string>();
-
-        foreach (var containerDir in Directory.GetDirectories(slotDir).ToList())
+        foreach (var dir in Directory.GetDirectories(slotDir))
         {
-            // Clean leftover .new / .gone temp folders
+            var name = Path.GetFileName(dir);
+            if (name.EndsWith(".new", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".gone", StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.Delete(dir, true);
+                actions.Add($"Removed stale temp folder: {name}");
+            }
+        }
+
+        foreach (var containerDir in Directory.GetDirectories(slotDir))
+        {
             foreach (var sub in Directory.GetDirectories(containerDir))
             {
-                var name = Path.GetFileName(sub);
-                if (name.EndsWith(".new", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".gone", StringComparison.OrdinalIgnoreCase))
+                var sn = Path.GetFileName(sub);
+                if (sn.EndsWith(".new", StringComparison.OrdinalIgnoreCase) || sn.EndsWith(".gone", StringComparison.OrdinalIgnoreCase))
                 {
-                    try { Directory.Delete(sub, true); actions.Add($"Removed temp folder {name}"); } catch { }
+                    Directory.Delete(sub, true);
+                    actions.Add($"Removed stale version folder: {Path.GetFileName(containerDir)}\\{sn}");
                 }
             }
 
-            // Check manifest container name vs folder hash
             var manifest = Directory.GetFiles(containerDir, "manifest", SearchOption.AllDirectories)
                 .OrderByDescending(f => f)
                 .FirstOrDefault();
@@ -517,7 +779,6 @@ public sealed class DoomsdayWindow : Window
             }
         }
 
-        // Reset SARC0015 autosave container if present (already backed up above) so stuck autosave clears
         var sarc15 = Path.Combine(slotDir, ComputeContainerFolderName("SARC0015"));
         if (Directory.Exists(sarc15))
         {
@@ -612,6 +873,7 @@ public sealed class DoomsdayWindow : Window
     private void ShowTab(string tab)
     {
         _viewHome.Visibility = tab == "Home" ? Visibility.Visible : Visibility.Collapsed;
+        _viewCompare.Visibility = tab == "Compare" ? Visibility.Visible : Visibility.Collapsed;
         _viewSettings.Visibility = tab == "Settings" ? Visibility.Visible : Visibility.Collapsed;
         _viewLogs.Visibility = tab == "Logs" ? Visibility.Visible : Visibility.Collapsed;
         _viewSaves.Visibility = tab == "Saves" ? Visibility.Visible : Visibility.Collapsed;
@@ -624,6 +886,7 @@ public sealed class DoomsdayWindow : Window
             b.Foreground = active ? AccentLight : TextMuted;
         }
         if (tab == "Saves") RefreshSaves();
+        if (tab == "Compare") RefreshCompareView();
     }
 
     private void LoadConfig()
@@ -641,21 +904,26 @@ public sealed class DoomsdayWindow : Window
                 if (string.IsNullOrWhiteSpace(_gameDirBox.Text)) _gameDirBox.Text = saved;
             }
 
-            var ini = Path.Combine(_root, "options.ini");
-            if (File.Exists(ini))
+            var buildFile = Path.Combine(_root, "selected-build.txt");
+            int bIdx = 0;
+            if (File.Exists(buildFile) && int.TryParse(File.ReadAllText(buildFile).Trim(), out int parsedIdx))
+                bIdx = Math.Clamp(parsedIdx, 0, BuildNames.Length - 1);
+            SetSelectedBuild(bIdx);
+
+            var iniDict = OptionsCatalog.ReadIni(Path.Combine(_root, "options.ini"));
+            var defaults = OptionsCatalog.GetDefaultOptions();
+            foreach (var def in OptionsCatalog.All)
             {
-                foreach (var raw in File.ReadAllLines(ini))
+                if (_optionCombos.TryGetValue(def.Key, out var cb))
                 {
-                    var line = raw.Split(new[] { ';', '#' }, 2)[0].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-                    var parts = line.Split('=', 2);
-                    if (parts.Length != 2) continue;
-                    var k = parts[0].Trim().ToLowerInvariant();
-                    var v = parts[1].Trim().ToLowerInvariant();
-                    if (k == "frame_rate") SelectCombo(_fpsBox, v);
-                    if (k == "stream_budget") SelectCombo(_budgetBox, v);
+                    var val = iniDict.TryGetValue(def.Key, out var v) ? v
+                        : defaults.TryGetValue(def.Key, out var dv) ? dv : def.Choices[0];
+                    SelectCombo(cb, val);
                 }
             }
+            if (iniDict.TryGetValue("frame_rate", out var fr)) SelectCombo(_fpsBox, fr);
+            if (iniDict.TryGetValue("stream_budget", out var sb)) SelectCombo(_budgetBox, sb);
+            if (iniDict.TryGetValue("upscaler", out var up)) SelectCombo(_upscalerQuickBox, up);
 
             var envFile = Path.Combine(_root, "extra-env.txt");
             if (File.Exists(envFile)) _extraEnvBox.Text = File.ReadAllText(envFile);
@@ -670,15 +938,33 @@ public sealed class DoomsdayWindow : Window
         if (!string.IsNullOrEmpty(gameDir))
             File.WriteAllText(Path.Combine(_root, "game-dir.txt"), gameDir);
 
-        File.WriteAllText(Path.Combine(_root, "options.ini"),
-            $"frame_rate = {SelectedText(_fpsBox)}\r\nstream_budget = {SelectedText(_budgetBox)}\r\n");
+        File.WriteAllText(Path.Combine(_root, "selected-build.txt"), _selectedBuildIndex.ToString());
 
+        var existing = OptionsCatalog.ReadIni(Path.Combine(_root, "options.ini"));
+        foreach (var kv in _optionCombos)
+        {
+            var val = SelectedText(kv.Value);
+            if (string.Equals(val, "default", StringComparison.OrdinalIgnoreCase))
+                existing.Remove(kv.Key);
+            else if (!string.IsNullOrWhiteSpace(val))
+                existing[kv.Key] = val;
+        }
+        existing["frame_rate"] = SelectedText(_fpsBox);
+        var budget = SelectedText(_budgetBox);
+        if (string.Equals(budget, "default", StringComparison.OrdinalIgnoreCase)) existing.Remove("stream_budget");
+        else existing["stream_budget"] = budget;
+        existing["upscaler"] = SelectedText(_upscalerQuickBox);
+
+        OptionsCatalog.WriteIni(Path.Combine(_root, "options.ini"), existing);
         File.WriteAllText(Path.Combine(_root, "extra-env.txt"), _extraEnvBox.Text.Trim());
     }
 
     private void LaunchSelected()
     {
-        int idx = _runtimeBox.SelectedIndex;
+        int idx = _selectedBuildIndex;
+        _activeSessionBuild = BuildNames[idx];
+        _activeSessionStartUtc = DateTime.UtcNow;
+
         if (idx == 0) LaunchLarp(File.Exists(Path.Combine(_bin, "doomsday.exe")) ? "doomsday.exe" : "larp.exe");
         else if (idx == 1) LaunchLarp("larp.exe");
         else if (idx == 2) LaunchVictory(Path.Combine(_bin, "victory-nvidia", "victory.exe"), isFoxhound: false);
@@ -709,9 +995,13 @@ public sealed class DoomsdayWindow : Window
 
         var seriesS = _consoleBox.SelectedIndex == 0;
         var fps = SelectedText(_fpsBox);
+        var dlssMode = _optionCombos.TryGetValue("upscaler_mode", out var um) ? SelectedText(um) : "performance";
+        var fg = _optionCombos.TryGetValue("frame_generation", out var fgc) ? SelectedText(fgc).Replace("x", "") : "2";
+        if (fg == "off") fg = "1";
+
         var args = $"play \"{titleExe}\"";
         if (seriesS) args += " --series-s";
-        if (!isFoxhound) args += " --dlss performance --fg 2";
+        if (!isFoxhound) args += $" --dlss {dlssMode} --fg {fg}";
 
         var psi = new ProcessStartInfo
         {
@@ -727,8 +1017,8 @@ public sealed class DoomsdayWindow : Window
         psi.Environment["VICTORY_STREAMLINE_DIR"] = Path.Combine(_bin, "streamline");
         psi.Environment["VICTORY_MENU_FPS"] = fps;
         psi.Environment["VICTORY_MENU_CONSOLE"] = seriesS ? "series-s" : "series-x";
-        psi.Environment["VICTORY_MENU_DLSS"] = "performance";
-        psi.Environment["VICTORY_MENU_FRAMEGEN"] = "2";
+        psi.Environment["VICTORY_MENU_DLSS"] = dlssMode;
+        psi.Environment["VICTORY_MENU_FRAMEGEN"] = fg;
         psi.Environment["VICTORY_PIPELINE_LOWEST"] = "1";
         psi.Environment["VICTORY_VRAM_BUDGET_MB"] = "6656";
         psi.Environment["VICTORY_KEEP_RAM_GB"] = "2";
@@ -823,7 +1113,12 @@ public sealed class DoomsdayWindow : Window
             _gameProc.Exited += (_, _) =>
             {
                 lock (lockObj) { logWriter.Dispose(); }
-                Dispatcher.Invoke(RefreshState);
+                Dispatcher.Invoke(() =>
+                {
+                    ImportPlayLogAsSession();
+                    RefreshState();
+                    if (_viewCompare.Visibility == Visibility.Visible) RefreshCompareView();
+                });
             };
 
             _gameProc.Start();
@@ -834,6 +1129,186 @@ public sealed class DoomsdayWindow : Window
         catch (Exception ex)
         {
             MessageBox.Show($"Failed to start:\n{ex.Message}", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ImportPlayLogIfMissing()
+    {
+        var list = BenchmarkStore.Load(_benchPath);
+        if (list.Count == 0 && File.Exists(_logPath))
+        {
+            var fi = new FileInfo(_logPath);
+            var rec = BenchmarkStore.ParsePlayLog(_logPath, BuildNames[_selectedBuildIndex], fi.CreationTimeUtc, fi.LastWriteTimeUtc);
+            if (rec != null)
+            {
+                list.Add(rec);
+                BenchmarkStore.Save(_benchPath, list);
+            }
+        }
+    }
+
+    private void ImportPlayLogAsSession()
+    {
+        var bName = string.IsNullOrWhiteSpace(_activeSessionBuild) ? BuildNames[_selectedBuildIndex] : _activeSessionBuild;
+        var start = _activeSessionStartUtc == default ? DateTime.UtcNow.AddMinutes(-1) : _activeSessionStartUtc;
+        var rec = BenchmarkStore.ParsePlayLog(_logPath, bName, start, DateTime.UtcNow);
+        if (rec == null) return;
+        var list = BenchmarkStore.Load(_benchPath);
+        list.Add(rec);
+        BenchmarkStore.Save(_benchPath, list);
+    }
+
+    private void RefreshCompareView()
+    {
+        var records = BenchmarkStore.Load(_benchPath);
+        var summaries = BenchmarkStore.Summarize(records);
+
+        _compareTableHost.Children.Clear();
+        _barChartCanvas.Children.Clear();
+        _lineChartCanvas.Children.Clear();
+
+        if (summaries.Count == 0)
+        {
+            _compareSummaryText.Text = "No benchmark sessions recorded yet. Launch any build and play for at least 10 seconds (or click 'Record Current play.log') to see build-by-build FPS comparisons and graphs.";
+            return;
+        }
+
+        var best = summaries[0];
+        _compareSummaryText.Text = $"Best Performing Build: {best.BuildName} ({best.AvgFps:F1} avg FPS · {best.AvgFrameMs:F2} ms/frame). Recorded {records.Count} total session(s) across {summaries.Count} build(s).";
+
+        // Table Header
+        var hdr = MakeCompareRow("BUILD", "SESSIONS", "PLAYTIME", "AVG FPS", "MIN FPS", "MAX FPS", "AVG MS", "VS BEST", isHeader: true);
+        _compareTableHost.Children.Add(hdr);
+        foreach (var s in summaries)
+        {
+            string diff = s.BuildName == best.BuildName ? "BEST" : $"{((s.AvgFps - best.AvgFps) / best.AvgFps * 100):+0.0;-0.0}%";
+            _compareTableHost.Children.Add(MakeCompareRow(
+                s.BuildName,
+                s.Sessions.ToString(),
+                $"{s.TotalMinutes:F1} min",
+                $"{s.AvgFps:F1}",
+                $"{s.MinFps:F1}",
+                $"{s.MaxFps:F1}",
+                $"{s.AvgFrameMs:F2}",
+                diff,
+                isHeader: false));
+        }
+
+        DrawBarChart(summaries);
+        DrawLineChart(summaries);
+    }
+
+    private static Grid MakeCompareRow(string c0, string c1, string c2, string c3, string c4, string c5, string c6, string c7, bool isHeader)
+    {
+        var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+        double[] widths = { 2.2, 0.8, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9 };
+        foreach (var w in widths) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
+
+        string[] vals = { c0, c1, c2, c3, c4, c5, c6, c7 };
+        for (int i = 0; i < vals.Length; i++)
+        {
+            var tb = new TextBlock
+            {
+                Text = vals[i],
+                FontSize = isHeader ? 10.5 : 12,
+                FontWeight = isHeader || i == 0 || i == 3 ? FontWeights.Bold : FontWeights.Normal,
+                Foreground = isHeader ? TextMuted : (i == 3 || vals[i] == "BEST" ? AccentLight : TextMain),
+                Padding = new Thickness(4, 3, 4, 3)
+            };
+            Grid.SetColumn(tb, i);
+            g.Children.Add(tb);
+        }
+        return g;
+    }
+
+    private void DrawBarChart(List<BuildCompareSummary> summaries)
+    {
+        double w = Math.Max(_barChartCanvas.ActualWidth, 620);
+        double h = _barChartCanvas.Height;
+        double maxFps = Math.Max(60, summaries.Max(s => s.MaxFps) * 1.15);
+        double leftPad = 160;
+        double rightPad = 70;
+        double usableW = Math.Max(100, w - leftPad - rightPad);
+        double rowH = Math.Min(36, (h - 20) / summaries.Count);
+
+        for (int i = 0; i < summaries.Count; i++)
+        {
+            var s = summaries[i];
+            double y = 12 + i * rowH;
+            var color = SeriesColors[i % SeriesColors.Length];
+
+            var label = new TextBlock { Text = s.BuildName, Foreground = TextMain, FontSize = 11.5, FontWeight = FontWeights.SemiBold };
+            Canvas.SetLeft(label, 8);
+            Canvas.SetTop(label, y + 4);
+            _barChartCanvas.Children.Add(label);
+
+            double maxW = Math.Max(4, (s.MaxFps / maxFps) * usableW);
+            var maxBar = new Rectangle { Width = maxW, Height = rowH - 12, Fill = new SolidColorBrush(Color.FromArgb(65, color.R, color.G, color.B)), RadiusX = 4, RadiusY = 4 };
+            Canvas.SetLeft(maxBar, leftPad);
+            Canvas.SetTop(maxBar, y + 2);
+            _barChartCanvas.Children.Add(maxBar);
+
+            double avgW = Math.Max(4, (s.AvgFps / maxFps) * usableW);
+            var avgBar = new Rectangle { Width = avgW, Height = rowH - 12, Fill = new SolidColorBrush(color), RadiusX = 4, RadiusY = 4 };
+            Canvas.SetLeft(avgBar, leftPad);
+            Canvas.SetTop(avgBar, y + 2);
+            _barChartCanvas.Children.Add(avgBar);
+
+            var valTxt = new TextBlock { Text = $"{s.AvgFps:F1} avg / {s.MaxFps:F1} max", Foreground = TextMain, FontSize = 11 };
+            Canvas.SetLeft(valTxt, leftPad + maxW + 8);
+            Canvas.SetTop(valTxt, y + 4);
+            _barChartCanvas.Children.Add(valTxt);
+        }
+    }
+
+    private void DrawLineChart(List<BuildCompareSummary> summaries)
+    {
+        double w = Math.Max(_lineChartCanvas.ActualWidth, 620);
+        double h = _lineChartCanvas.Height;
+        double padL = 44, padR = 16, padT = 26, padB = 24;
+        double plotW = Math.Max(100, w - padL - padR);
+        double plotH = Math.Max(60, h - padT - padB);
+        double maxFps = Math.Max(60, summaries.Max(s => s.TimelineSamples.Count > 0 ? s.TimelineSamples.Max() : s.MaxFps) * 1.15);
+
+        // Horizontal grid lines
+        for (int g = 0; g <= 4; g++)
+        {
+            double val = maxFps * g / 4.0;
+            double y = padT + plotH - (plotH * g / 4.0);
+            _lineChartCanvas.Children.Add(new Line { X1 = padL, Y1 = y, X2 = padL + plotW, Y2 = y, Stroke = BorderGreen, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 3, 3 } });
+            var lbl = new TextBlock { Text = $"{val:F0}", Foreground = TextMuted, FontSize = 10 };
+            Canvas.SetLeft(lbl, 6);
+            Canvas.SetTop(lbl, y - 7);
+            _lineChartCanvas.Children.Add(lbl);
+        }
+
+        // Legend + polylines
+        double legX = padL;
+        for (int i = 0; i < summaries.Count; i++)
+        {
+            var s = summaries[i];
+            var col = new SolidColorBrush(SeriesColors[i % SeriesColors.Length]);
+
+            var dot = new Rectangle { Width = 10, Height = 10, Fill = col, RadiusX = 2, RadiusY = 2 };
+            Canvas.SetLeft(dot, legX);
+            Canvas.SetTop(dot, 6);
+            _lineChartCanvas.Children.Add(dot);
+
+            var ltxt = new TextBlock { Text = $"{s.BuildName} ({s.AvgFps:F1} fps)", Foreground = TextMain, FontSize = 10.5 };
+            Canvas.SetLeft(ltxt, legX + 14);
+            Canvas.SetTop(ltxt, 4);
+            _lineChartCanvas.Children.Add(ltxt);
+            legX += 185;
+
+            if (s.TimelineSamples.Count < 2) continue;
+            var poly = new Polyline { Stroke = col, StrokeThickness = 2.2 };
+            for (int p = 0; p < s.TimelineSamples.Count; p++)
+            {
+                double x = padL + (plotW * p / (s.TimelineSamples.Count - 1));
+                double y = padT + plotH - (plotH * Math.Clamp(s.TimelineSamples[p] / maxFps, 0, 1));
+                poly.Points.Add(new Point(x, y));
+            }
+            _lineChartCanvas.Children.Add(poly);
         }
     }
 
@@ -857,7 +1332,7 @@ public sealed class DoomsdayWindow : Window
         _heroEyebrow.Text = running ? "RUNNING" : "READY TO PLAY";
         _statusDot.Fill = running ? AccentLight : AccentGreen;
         _statusText.Text = running
-            ? $"Running {_gameProc!.ProcessName}.exe (PID {_gameProc.Id})"
+            ? $"Running {_activeSessionBuild} ({_gameProc!.ProcessName}.exe, PID {_gameProc.Id})"
             : "Data, cache & saves stored locally in this launcher folder";
 
         if (!File.Exists(_logPath)) return;
@@ -913,9 +1388,9 @@ public sealed class DoomsdayWindow : Window
 
     private void UpdateSubtitle()
     {
-        var rt = SelectedText(_runtimeBox);
+        var rt = BuildNames[_selectedBuildIndex];
         var con = _consoleBox.SelectedIndex == 0 ? "Series S" : "Series X";
-        _heroSub.Text = $"{rt} · {con} · {SelectedText(_fpsBox)} FPS cap · stream budget {SelectedText(_budgetBox)}";
+        _heroSub.Text = $"Selected: {rt} · {con} · {SelectedText(_fpsBox)} FPS cap · Upscaler: {SelectedText(_upscalerQuickBox)}";
     }
 
     private void OpenFolder(string rel)
@@ -937,8 +1412,8 @@ public sealed class DoomsdayWindow : Window
         box.Foreground = TextBlack;
         box.BorderBrush = AccentGreen;
         box.BorderThickness = new Thickness(1);
-        box.Padding = new Thickness(10, 6, 10, 6);
-        box.FontSize = 13;
+        box.Padding = new Thickness(9, 5, 9, 5);
+        box.FontSize = 12.5;
         box.FontWeight = FontWeights.SemiBold;
         foreach (var item in items)
         {
@@ -950,7 +1425,7 @@ public sealed class DoomsdayWindow : Window
                 FontWeight = FontWeights.SemiBold
             });
         }
-        box.SelectedIndex = defaultIndex;
+        box.SelectedIndex = Math.Clamp(defaultIndex, 0, Math.Max(0, items.Length - 1));
         box.SelectionChanged += (_, _) => { if (!_loading && IsLoaded) UpdateSubtitle(); };
     }
 

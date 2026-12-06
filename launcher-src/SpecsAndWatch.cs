@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Microsoft.Win32;
+
+namespace DoomsdayLauncher;
+
+public sealed record PcSpecs(string CpuName, int CpuCores, double RamGb, string GpuName, string GpuVendor, double VramGb, int RtxSeries)
+{
+    public string Summary => $"{CpuName} ({CpuCores} threads) · {RamGb:F0} GB RAM · {GpuName} ({VramGb:F1} GB VRAM)";
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    public static PcSpecs Detect()
+    {
+        string cpu = "Unknown CPU";
+        try
+        {
+            using var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            if (k?.GetValue("ProcessorNameString") is string s && !string.IsNullOrWhiteSpace(s))
+                cpu = Regex.Replace(s.Trim(), @"\s+", " ");
+        }
+        catch { }
+
+        double ramGb = 16;
+        try
+        {
+            var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            if (GlobalMemoryStatusEx(ref mem) && mem.ullTotalPhys > 0)
+                ramGb = mem.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
+        }
+        catch { }
+
+        string bestGpu = "Unknown GPU";
+        double bestVramGb = 0;
+        try
+        {
+            using var cls = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            if (cls != null)
+            {
+                foreach (var sub in cls.GetSubKeyNames())
+                {
+                    if (!Regex.IsMatch(sub, @"^\d{4}$")) continue;
+                    using var gk = cls.OpenSubKey(sub);
+                    var desc = gk?.GetValue("DriverDesc")?.ToString();
+                    if (string.IsNullOrWhiteSpace(desc)) continue;
+                    if (desc.Contains("Basic Display", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    double vram = 0;
+                    var qw = gk?.GetValue("HardwareInformation.qwMemorySize");
+                    if (qw is long l && l > 0) vram = l / (1024.0 * 1024.0 * 1024.0);
+                    else if (qw is byte[] b && b.Length >= 8)
+                    {
+                        ulong u = BitConverter.ToUInt64(b, 0);
+                        if (u > 0) vram = u / (1024.0 * 1024.0 * 1024.0);
+                    }
+                    else if (gk?.GetValue("HardwareInformation.MemorySize") is int mi && mi > 0)
+                    {
+                        vram = (uint)mi / (1024.0 * 1024.0 * 1024.0);
+                    }
+
+                    bool isDiscrete = desc.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
+                                   || desc.Contains("GeForce", StringComparison.OrdinalIgnoreCase)
+                                   || desc.Contains("Radeon RX", StringComparison.OrdinalIgnoreCase)
+                                   || desc.Contains("Arc", StringComparison.OrdinalIgnoreCase);
+                    double score = vram + (isDiscrete ? 100 : 0);
+                    double bestScore = bestVramGb + (bestGpu.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) || bestGpu.Contains("Radeon RX", StringComparison.OrdinalIgnoreCase) ? 100 : 0);
+                    if (bestGpu == "Unknown GPU" || score > bestScore)
+                    {
+                        bestGpu = desc.Trim();
+                        bestVramGb = vram;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        string vendor = bestGpu.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) || bestGpu.Contains("GeForce", StringComparison.OrdinalIgnoreCase) || bestGpu.Contains("RTX", StringComparison.OrdinalIgnoreCase)
+            ? "NVIDIA"
+            : bestGpu.Contains("AMD", StringComparison.OrdinalIgnoreCase) || bestGpu.Contains("Radeon", StringComparison.OrdinalIgnoreCase)
+                ? "AMD"
+                : bestGpu.Contains("Intel", StringComparison.OrdinalIgnoreCase) ? "Intel" : "Unknown";
+
+        int rtxSeries = 0;
+        var m = Regex.Match(bestGpu, @"RTX\s*(\d)\d{3}", RegexOptions.IgnoreCase);
+        if (m.Success && int.TryParse(m.Groups[1].Value, out int gen))
+            rtxSeries = gen * 10; // e.g. 20, 30, 40, 50
+
+        return new PcSpecs(cpu, Environment.ProcessorCount, ramGb, bestGpu, vendor, bestVramGb, rtxSeries);
+    }
+}
+
+public sealed record SettingDef(string Key, string Label, string Group, string[] Choices);
+
+public static class OptionsCatalog
+{
+    private static readonly string[] Quality = { "low", "medium", "high", "ultra" };
+    private static readonly string[] Switch = { "off", "on" };
+
+    public static readonly SettingDef[] All =
+    {
+        // Picture & Upscaling (F10 Picture)
+        new("resolution", "Resolution", "Picture & DLSS / FSR", new[] { "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160" }),
+        new("frame_rate", "Frame-Rate Cap", "Picture & DLSS / FSR", new[] { "30", "40", "60" }),
+        new("stream_budget", "Stream Budget (MB)", "Picture & DLSS / FSR", new[] { "default", "2000", "2500", "3000", "3500" }),
+        new("upscaler", "Upscaler", "Picture & DLSS / FSR", new[] { "off", "dlss", "fsr" }),
+        new("upscaler_mode", "Upscaler Mode", "Picture & DLSS / FSR", new[] { "quality", "balanced", "performance", "ultra performance" }),
+        new("upscaler_sharpening", "Upscaler Sharpening", "Picture & DLSS / FSR", new[] { "off", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1" }),
+        new("frame_generation", "Frame Generation", "Picture & DLSS / FSR", new[] { "off", "2x", "3x", "4x" }),
+        new("frame_generator", "Frame Generator", "Picture & DLSS / FSR", new[] { "dlss", "fsr" }),
+        new("reflex", "NVIDIA Reflex", "Picture & DLSS / FSR", new[] { "off", "on", "boost" }),
+        new("texture_detail", "Texture Detail (Mip Drop)", "Picture & DLSS / FSR", new[] { "full", "1 level down", "2 levels down" }),
+        new("scaling_mode", "Title Render Scale", "Picture & DLSS / FSR", new[] { "1/1", "1/2", "2/3", "3/4", "4/5", "5/6", "7/8", "9/10" }),
+        new("taa", "Temporal Anti-Aliasing", "Picture & DLSS / FSR", new[] { "0", "1", "2" }),
+        new("motion_blur", "Motion Blur", "Picture & DLSS / FSR", Switch),
+        new("sync_interval", "V-Sync Interval", "Picture & DLSS / FSR", new[] { "1", "2", "3", "4" }),
+        new("gamma", "Gamma", "Picture & DLSS / FSR", new[] { "10", "12", "14", "15", "16", "18", "20", "22" }),
+
+        // Quality & Tester (F10 Graphics / Tester)
+        new("graphics_quality_preset", "Graphics Quality Preset", "Quality & Tester (F10)", new[] { "0", "1", "2", "3" }),
+        new("texture_quality", "Texture Quality", "Quality & Tester (F10)", Quality),
+        new("directional_shadow_quality", "Sun Shadow Quality", "Quality & Tester (F10)", Quality),
+        new("local_shadow_quality", "Local Shadow Quality", "Quality & Tester (F10)", Quality),
+        new("global_illumination_quality", "Global Illumination", "Quality & Tester (F10)", Quality),
+        new("lighting_quality", "Lighting Quality", "Quality & Tester (F10)", Quality),
+        new("reflection_quality", "Reflection Quality", "Quality & Tester (F10)", Quality),
+        new("volumetrics_quality", "Volumetrics Quality", "Quality & Tester (F10)", Quality),
+        new("water_quality", "Water Quality", "Quality & Tester (F10)", Quality),
+        new("particle_quality", "Particle Quality", "Quality & Tester (F10)", Quality),
+        new("tessellation", "Tessellation", "Quality & Tester (F10)", Quality),
+        new("subsurface_scatter_quality", "Subsurface Scattering", "Quality & Tester (F10)", Quality),
+        new("bvh_quality", "RT BVH Quality", "Quality & Tester (F10)", Quality),
+        new("rt_directional_shadows", "RT Sun Shadows", "Quality & Tester (F10)", Quality),
+        new("rt_local_shadows", "RT Local Shadows", "Quality & Tester (F10)", Quality),
+        new("rt_lod_light_shadows", "RT Distant Lights", "Quality & Tester (F10)", Switch),
+        new("rt_dynamic_shadows", "RT Moving Shadows", "Quality & Tester (F10)", Switch),
+        new("shadow_soft_shadows", "Soft Shadows", "Quality & Tester (F10)", Quality),
+        new("grass_lod", "Grass Detail Distance", "Quality & Tester (F10)", new[] { "0.25", "0.5", "0.75", "1", "1.5", "2" }),
+        new("lod_scale", "Object Detail Distance", "Quality & Tester (F10)", new[] { "0.25", "0.5", "0.75", "1", "1.5", "2" }),
+        new("vehicle_hd_count", "High-Detail Vehicles", "Quality & Tester (F10)", new[] { "0", "1", "2", "3", "4", "6", "8" }),
+        new("async_compute_enabled", "Async Compute", "Quality & Tester (F10)", Switch),
+        new("transfer_queues_enabled", "Transfer Queues", "Quality & Tester (F10)", Switch),
+        new("vrs_enabled", "Variable-Rate Shading", "Quality & Tester (F10)", Switch)
+    };
+
+    public static Dictionary<string, string> GetDefaultOptions() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["resolution"] = "1920x1080",
+        ["frame_rate"] = "30",
+        ["stream_budget"] = "default",
+        ["upscaler"] = "off",
+        ["upscaler_mode"] = "quality",
+        ["upscaler_sharpening"] = "off",
+        ["frame_generation"] = "off",
+        ["frame_generator"] = "dlss",
+        ["reflex"] = "off",
+        ["texture_detail"] = "full",
+        ["scaling_mode"] = "2/3",
+        ["taa"] = "1",
+        ["motion_blur"] = "on",
+        ["sync_interval"] = "1",
+        ["gamma"] = "15",
+        ["graphics_quality_preset"] = "2",
+        ["texture_quality"] = "high",
+        ["directional_shadow_quality"] = "high",
+        ["local_shadow_quality"] = "high",
+        ["global_illumination_quality"] = "high",
+        ["lighting_quality"] = "high",
+        ["reflection_quality"] = "high",
+        ["volumetrics_quality"] = "high",
+        ["water_quality"] = "high",
+        ["particle_quality"] = "high",
+        ["tessellation"] = "high",
+        ["subsurface_scatter_quality"] = "high",
+        ["bvh_quality"] = "medium",
+        ["rt_directional_shadows"] = "medium",
+        ["rt_local_shadows"] = "medium",
+        ["rt_lod_light_shadows"] = "off",
+        ["rt_dynamic_shadows"] = "off",
+        ["shadow_soft_shadows"] = "high",
+        ["grass_lod"] = "1",
+        ["lod_scale"] = "1",
+        ["vehicle_hd_count"] = "4",
+        ["async_compute_enabled"] = "on",
+        ["transfer_queues_enabled"] = "on",
+        ["vrs_enabled"] = "off"
+    };
+
+    public static Dictionary<string, string> GetOptimizedOptions(PcSpecs specs)
+    {
+        bool isNvidia = specs.GpuVendor == "NVIDIA";
+        bool isAmd = specs.GpuVendor == "AMD";
+        bool lowVram = specs.VramGb > 0 && specs.VramGb < 6.5;
+        bool midVram = specs.VramGb >= 6.5 && specs.VramGb < 10.5;
+        bool highVram = specs.VramGb >= 10.5;
+
+        string res = lowVram ? "1280x720" : "1920x1080";
+        string budget = specs.RamGb <= 12 || lowVram ? "2000" : highVram && specs.RamGb >= 24 ? "3000" : "2500";
+        string texDrop = lowVram ? "2 levels down" : midVram ? "1 level down" : "full";
+        string upscaler = isNvidia ? "dlss" : "fsr";
+        string upscalerMode = lowVram ? "performance" : "quality";
+        string fg = isNvidia && specs.RtxSeries >= 40 ? "2x" : isAmd ? "2x" : "off";
+        string fgGen = isNvidia && specs.RtxSeries >= 40 ? "dlss" : "fsr";
+        string qualityMain = lowVram ? "low" : midVram ? "medium" : "high";
+
+        return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["resolution"] = res,
+            ["frame_rate"] = lowVram ? "30" : "60",
+            ["stream_budget"] = budget,
+            ["upscaler"] = upscaler,
+            ["upscaler_mode"] = upscalerMode,
+            ["upscaler_sharpening"] = "0.5",
+            ["frame_generation"] = fg,
+            ["frame_generator"] = fgGen,
+            ["reflex"] = isNvidia ? "boost" : "off",
+            ["texture_detail"] = texDrop,
+            ["scaling_mode"] = "2/3",
+            ["taa"] = "1",
+            ["motion_blur"] = "off",
+            ["sync_interval"] = "1",
+            ["gamma"] = "15",
+            ["graphics_quality_preset"] = lowVram ? "0" : midVram ? "1" : "2",
+            ["texture_quality"] = qualityMain,
+            ["directional_shadow_quality"] = qualityMain,
+            ["local_shadow_quality"] = "low",
+            ["global_illumination_quality"] = qualityMain,
+            ["lighting_quality"] = qualityMain,
+            ["reflection_quality"] = qualityMain,
+            ["volumetrics_quality"] = "low",
+            ["water_quality"] = qualityMain,
+            ["particle_quality"] = "low",
+            ["tessellation"] = qualityMain,
+            ["subsurface_scatter_quality"] = "low",
+            ["bvh_quality"] = "low",
+            ["rt_directional_shadows"] = "low",
+            ["rt_local_shadows"] = "low",
+            ["rt_lod_light_shadows"] = "off",
+            ["rt_dynamic_shadows"] = "off",
+            ["shadow_soft_shadows"] = "low",
+            ["grass_lod"] = lowVram ? "0.5" : "0.75",
+            ["lod_scale"] = lowVram ? "0.75" : "1",
+            ["vehicle_hd_count"] = lowVram ? "2" : "4",
+            ["async_compute_enabled"] = "on",
+            ["transfer_queues_enabled"] = "on",
+            ["vrs_enabled"] = "on"
+        };
+    }
+
+    public static Dictionary<string, string> ReadIni(string path)
+    {
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(path)) return dict;
+        foreach (var raw in File.ReadAllLines(path))
+        {
+            var line = raw.Trim();
+            if (string.IsNullOrEmpty(line) || line.StartsWith('#') || line.StartsWith(';')) continue;
+            int eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            var k = line[..eq].Trim();
+            var v = line[(eq + 1)..].Trim();
+            dict[k] = v;
+        }
+        return dict;
+    }
+
+    public static void WriteIni(string path, Dictionary<string, string> values)
+    {
+        var sb = new StringBuilder();
+        foreach (var kv in values)
+        {
+            if (string.IsNullOrWhiteSpace(kv.Value) || kv.Value == "default") continue;
+            sb.AppendLine($"{kv.Key} = {kv.Value}");
+        }
+        File.WriteAllText(path, sb.ToString());
+    }
+}
+
+public static class WatchAnalyzer
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    public static async Task<string> AnalyzeAsync(PcSpecs specs)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"PC SPECS: {specs.Summary}");
+        sb.AppendLine();
+
+        var bwScores = new Dictionary<string, (int Rank, int Pct, string Status)>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var bwHtml = await Http.GetStringAsync("https://buildwatch.online/");
+            var plain = Regex.Replace(bwHtml, "<[^>]+>", " ");
+            plain = Regex.Replace(plain, @"\s+", " ");
+            foreach (Match m in Regex.Matches(plain, @"#(\d+)\s+([A-Za-z0-9\-_. ]+?)\s+·\s+(\d+)%\s+·\s+(\w+)"))
+            {
+                var name = m.Groups[2].Value.Trim();
+                if (!bwScores.ContainsKey(name)
+                    && int.TryParse(m.Groups[1].Value, out int rank)
+                    && int.TryParse(m.Groups[3].Value, out int pct))
+                {
+                    bwScores[name] = (rank, pct, m.Groups[4].Value.Trim());
+                }
+            }
+            sb.AppendLine($"[BuildWatch.online LIVE] Parsed {bwScores.Count} ranked builds:");
+            foreach (var kv in bwScores.OrderBy(x => x.Value.Rank).Take(10))
+                sb.AppendLine($"  #{kv.Value.Rank,-2} {kv.Key,-22} {kv.Value.Pct}% ({kv.Value.Status})");
+        }
+        catch (Exception ex)
+        {
+            sb.AppendLine($"[BuildWatch.online] Offline or unreachable ({ex.Message}). Using cached baseline:");
+            sb.AppendLine("  #1 GIMZZY 94% · #2 CNF 92% · #3 VIctory-xmem 84% · #6 mandy (DMCA'd) 79% · #7 foxhound 77%");
+        }
+
+        sb.AppendLine();
+        try
+        {
+            var pwJson = await Http.GetStringAsync("https://portwatch-vi.xyz/data/tracker.json");
+            using var doc = JsonDocument.Parse(pwJson);
+            if (doc.RootElement.TryGetProperty("efforts", out var efforts))
+            {
+                sb.AppendLine("[PortWatch-VI.xyz LIVE] Bundled & Top Build Notes:");
+                foreach (var e in efforts.EnumerateArray())
+                {
+                    var name = e.TryGetProperty("name", out var np) ? np.GetString() ?? "" : "";
+                    if (string.IsNullOrEmpty(name)) continue;
+                    if (name.Contains("CNF", StringComparison.OrdinalIgnoreCase)
+                        || name.Contains("VIctory-NVIDIA", StringComparison.OrdinalIgnoreCase)
+                        || name.Contains("Foxhound", StringComparison.OrdinalIgnoreCase)
+                        || name.Contains("Belobug", StringComparison.OrdinalIgnoreCase)
+                        || name.Contains("Kelvaroq", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var gpu = e.TryGetProperty("gpu", out var gp) && gp.ValueKind == JsonValueKind.Array
+                            ? string.Join("/", gp.EnumerateArray().Select(x => x.GetString()))
+                            : "Any";
+                        var sum = e.TryGetProperty("summary", out var sp) ? sp.GetString() ?? "" : "";
+                        if (sum.Length > 150) sum = sum[..150] + "...";
+                        sb.AppendLine($"  • {name} [{gpu}]: {sum}");
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            sb.AppendLine($"[PortWatch-VI.xyz] Offline or unreachable ({ex.Message}).");
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("RECOMMENDATION FOR YOUR PC:");
+        string bestBuild;
+        string why;
+        if (specs.GpuVendor == "NVIDIA")
+        {
+            bestBuild = "Doomsday (CNF)";
+            why = specs.RtxSeries >= 40
+                ? $"Your {specs.GpuName} supports DLSS 3 + Frame Generation + Reflex. Doomsday (CNF) ranks #2 overall on BuildWatch (92%) with native DLSS/FG/Reflex and the most stable pipeline. Runner-up: VIctory-NVIDIA (11.28)."
+                : $"Your {specs.GpuName} ({specs.VramGb:F1} GB VRAM) works best with Doomsday (CNF) using DLSS Upscaling + NVIDIA Reflex. Runner-up: VIctory-NVIDIA (11.28).";
+        }
+        else if (specs.GpuVendor == "AMD")
+        {
+            bestBuild = "Doomsday (CNF)";
+            why = $"Your {specs.GpuName} works best with Doomsday (CNF) using AMD FSR + Frame Generation, or Foxhound (v0.8.2) for lightweight testing.";
+        }
+        else
+        {
+            bestBuild = "Foxhound (v0.8.2)";
+            why = "Lightweight runtime with lower memory overhead; use Doomsday (CNF) with 720p + FSR Performance if VRAM is limited.";
+        }
+        sb.AppendLine($"  ★ Best Suitable Build: {bestBuild}");
+        sb.AppendLine($"  {why}");
+        return sb.ToString();
+    }
+}
