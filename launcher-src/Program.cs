@@ -682,12 +682,19 @@ public sealed class DoomsdayWindow : Window
         const ulong offset = 14695981039346656037UL;
         const ulong prime = 1099511628211UL;
         ulong h = offset;
-        foreach (byte b in Encoding.UTF8.GetBytes(containerName))
+        var utf8 = Encoding.UTF8.GetBytes(containerName);
+        var readable = new StringBuilder();
+        foreach (byte b in utf8)
         {
             h ^= b;
             h *= prime;
+            bool safe = (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '_';
+            if (safe) readable.Append((char)b);
+            else readable.Append($"%{b:X2}");
         }
-        return h.ToString("X16");
+        var prefix = readable.ToString();
+        if (prefix.Length > 100) prefix = prefix[..100];
+        return $"{prefix}~{h:x16}";
     }
 
     private static string? ReadManifestContainerName(string manifestPath)
@@ -695,17 +702,11 @@ public sealed class DoomsdayWindow : Window
         try
         {
             var bytes = File.ReadAllBytes(manifestPath);
-            int idx = 0;
-            while (idx < bytes.Length - 4)
+            if (bytes.Length >= 4)
             {
-                if (bytes[idx] == (byte)'S' && bytes[idx + 1] == (byte)'A' && bytes[idx + 2] == (byte)'R' && bytes[idx + 3] == (byte)'C')
-                {
-                    int end = idx;
-                    while (end < bytes.Length && bytes[end] >= 0x20 && bytes[end] <= 0x7E) end++;
-                    var s = Encoding.ASCII.GetString(bytes, idx, end - idx).Trim();
-                    if (s.Length >= 5 && s.Length <= 32) return s;
-                }
-                idx++;
+                int len = BitConverter.ToInt32(bytes, 0);
+                if (len > 0 && len <= 256 && 4 + len <= bytes.Length)
+                    return Encoding.UTF8.GetString(bytes, 4, len).Trim();
             }
         }
         catch { }
@@ -777,13 +778,6 @@ public sealed class DoomsdayWindow : Window
                 Directory.Move(containerDir, target);
                 actions.Add($"Fixed container hash: {actualFolder} -> {expectedFolder}");
             }
-        }
-
-        var sarc15 = Path.Combine(slotDir, ComputeContainerFolderName("SARC0015"));
-        if (Directory.Exists(sarc15))
-        {
-            Directory.Delete(sarc15, true);
-            actions.Add("Reset SARC0015 autosave slot (backed up) so next autosave creates a clean slot");
         }
 
         RefreshSaves();
@@ -910,20 +904,28 @@ public sealed class DoomsdayWindow : Window
                 bIdx = Math.Clamp(parsedIdx, 0, BuildNames.Length - 1);
             SetSelectedBuild(bIdx);
 
-            var iniDict = OptionsCatalog.ReadIni(Path.Combine(_root, "options.ini"));
+            var settingsPath = Path.Combine(_root, "data", "7952987A", "settings.ini");
+            var settingsDict = OptionsCatalog.ReadIni(settingsPath);
+            var optionsDict = OptionsCatalog.ReadIni(Path.Combine(_root, "options.ini"));
             var defaults = OptionsCatalog.GetDefaultOptions();
             foreach (var def in OptionsCatalog.All)
             {
                 if (_optionCombos.TryGetValue(def.Key, out var cb))
                 {
-                    var val = iniDict.TryGetValue(def.Key, out var v) ? v
-                        : defaults.TryGetValue(def.Key, out var dv) ? dv : def.Choices[0];
+                    string val;
+                    if (settingsDict.TryGetValue(def.Key, out var sv) && !string.Equals(sv, "default", StringComparison.OrdinalIgnoreCase))
+                        val = sv;
+                    else if (optionsDict.TryGetValue(def.Key, out var ov) && !string.Equals(ov, "default", StringComparison.OrdinalIgnoreCase))
+                        val = ov;
+                    else
+                        val = defaults.TryGetValue(def.Key, out var dv) ? dv : def.Choices[0];
                     SelectCombo(cb, val);
                 }
             }
-            if (iniDict.TryGetValue("frame_rate", out var fr)) SelectCombo(_fpsBox, fr);
-            if (iniDict.TryGetValue("stream_budget", out var sb)) SelectCombo(_budgetBox, sb);
-            if (iniDict.TryGetValue("upscaler", out var up)) SelectCombo(_upscalerQuickBox, up);
+            if (optionsDict.TryGetValue("frame_rate", out var fr)) SelectCombo(_fpsBox, fr);
+            if (optionsDict.TryGetValue("stream_budget", out var sb)) SelectCombo(_budgetBox, sb);
+            if (settingsDict.TryGetValue("upscaler", out var up) && !string.Equals(up, "default", StringComparison.OrdinalIgnoreCase))
+                SelectCombo(_upscalerQuickBox, up);
 
             var envFile = Path.Combine(_root, "extra-env.txt");
             if (File.Exists(envFile)) _extraEnvBox.Text = File.ReadAllText(envFile);
@@ -940,22 +942,26 @@ public sealed class DoomsdayWindow : Window
 
         File.WriteAllText(Path.Combine(_root, "selected-build.txt"), _selectedBuildIndex.ToString());
 
-        var existing = OptionsCatalog.ReadIni(Path.Combine(_root, "options.ini"));
+        var settingsIni = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var kv in _optionCombos)
         {
+            if (kv.Key == "stream_budget") continue;
             var val = SelectedText(kv.Value);
-            if (string.Equals(val, "default", StringComparison.OrdinalIgnoreCase))
-                existing.Remove(kv.Key);
-            else if (!string.IsNullOrWhiteSpace(val))
-                existing[kv.Key] = val;
+            if (!string.IsNullOrWhiteSpace(val))
+                settingsIni[kv.Key] = val;
         }
-        existing["frame_rate"] = SelectedText(_fpsBox);
-        var budget = SelectedText(_budgetBox);
-        if (string.Equals(budget, "default", StringComparison.OrdinalIgnoreCase)) existing.Remove("stream_budget");
-        else existing["stream_budget"] = budget;
-        existing["upscaler"] = SelectedText(_upscalerQuickBox);
+        settingsIni["upscaler"] = SelectedText(_upscalerQuickBox);
+        OptionsCatalog.WriteSettingsIni(Path.Combine(_root, "data", "7952987A", "settings.ini"), settingsIni);
 
-        OptionsCatalog.WriteIni(Path.Combine(_root, "options.ini"), existing);
+        var optIni = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["frame_rate"] = SelectedText(_fpsBox)
+        };
+        var budget = SelectedText(_budgetBox);
+        if (!string.Equals(budget, "default", StringComparison.OrdinalIgnoreCase))
+            optIni["stream_budget"] = budget;
+        OptionsCatalog.WriteIni(Path.Combine(_root, "options.ini"), optIni);
+
         File.WriteAllText(Path.Combine(_root, "extra-env.txt"), _extraEnvBox.Text.Trim());
     }
 

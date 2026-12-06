@@ -297,6 +297,42 @@ public static class OptionsCatalog
         }
         File.WriteAllText(path, sb.ToString());
     }
+
+    public static void WriteSettingsIni(string path, Dictionary<string, string> values)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (!File.Exists(path))
+        {
+            var sb = new StringBuilder();
+            foreach (var kv in values)
+                sb.AppendLine($"{kv.Key} = {kv.Value}");
+            File.WriteAllText(path, sb.ToString());
+            return;
+        }
+
+        var lines = File.ReadAllLines(path).ToList();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var trimmed = lines[i].Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith(';') || trimmed.StartsWith('#') || trimmed.StartsWith('['))
+                continue;
+            int eq = trimmed.IndexOf('=');
+            if (eq <= 0) continue;
+            var k = trimmed[..eq].Trim();
+            if (values.TryGetValue(k, out var newVal))
+            {
+                lines[i] = $"{k} = {newVal}";
+                seen.Add(k);
+            }
+        }
+        foreach (var kv in values)
+        {
+            if (!seen.Contains(kv.Key))
+                lines.Add($"{kv.Key} = {kv.Value}");
+        }
+        File.WriteAllLines(path, lines);
+    }
 }
 
 public static class WatchAnalyzer
