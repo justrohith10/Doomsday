@@ -1,10 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -103,8 +107,8 @@ public sealed class DoomsdayWindow : Window
         _logPath = Path.Combine(_root, "logs", "play.log");
 
         Title = "DOOMSDAY LAUNCHER";
-        Width = 860;
-        Height = 580;
+        Width = 880;
+        Height = 590;
         MinWidth = 780;
         MinHeight = 520;
         Background = BgDeep;
@@ -149,7 +153,7 @@ public sealed class DoomsdayWindow : Window
 
         var sideFoot = new Border { VerticalAlignment = VerticalAlignment.Bottom, Background = BgCard, BorderBrush = BorderGreen, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Padding = new Thickness(9) };
         var footStack = new StackPanel();
-        footStack.Children.Add(new TextBlock { Text = "BASED ON CNF-LARP", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentGreen });
+        footStack.Children.Add(new TextBlock { Text = "MULTI-BUILD LAUNCHER", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AccentGreen });
         footStack.Children.Add(new TextBlock { Text = "Portable Build", FontSize = 10, Foreground = TextMuted, Margin = new Thickness(0, 2, 0, 0) });
         sideFoot.Child = footStack;
         DockPanel.SetDock(sideFoot, Dock.Bottom);
@@ -199,8 +203,11 @@ public sealed class DoomsdayWindow : Window
         hs.Children.Add(_heroSub);
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal };
         _playBtn.Margin = new Thickness(0, 0, 10, 0);
+        _stopBtn.Margin = new Thickness(0, 0, 10, 0);
+        var fixQuick = MakeGhostButton("Fix Saves", (_, _) => FixSaves());
         btnRow.Children.Add(_playBtn);
         btnRow.Children.Add(_stopBtn);
+        btnRow.Children.Add(fixQuick);
         hs.Children.Add(btnRow);
         hs.Children.Add(_statusText);
         hero.Child = hs;
@@ -228,12 +235,12 @@ public sealed class DoomsdayWindow : Window
         dirCard.Child = ds;
         _viewHome.Children.Add(dirCard);
 
-        // Quick Settings
+        // Quick Settings (4 columns: Build, Console, FPS, Stream Budget)
         var quick = MakeCard(new Thickness(16, 12, 16, 14), new Thickness(0, 0, 0, 12));
         var qg = new Grid();
         for (int i = 0; i < 4; i++) qg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        StyleCombo(_runtimeBox, new[] { "Doomsday", "Larp (Backup)", "Mandy (Phone)" }, 0);
+        StyleCombo(_runtimeBox, new[] { "Doomsday (CNF)", "CNF-Larp (Backup)", "VIctory-NVIDIA (11.28)", "Foxhound (v0.8.2)" }, 0);
         StyleCombo(_consoleBox, new[] { "Series S (8GB)", "Series X" }, 0);
         StyleCombo(_fpsBox, new[] { "30", "40", "60" }, 2);
         StyleCombo(_budgetBox, new[] { "default", "2000", "2500", "3000", "3500" }, 2);
@@ -276,7 +283,7 @@ public sealed class DoomsdayWindow : Window
         os.Children.Add(new TextBlock { Text = "Launch Options", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 8) });
         _skipIntroBox.Margin = new Thickness(0, 0, 0, 8);
         os.Children.Add(_skipIntroBox);
-        os.Children.Add(new TextBlock { Text = "In-game: F9 = Performance Panel · F10 = DLSS / FSR / Frame Gen Menu", Foreground = TextMuted, FontSize = 12 });
+        os.Children.Add(new TextBlock { Text = "CNF/Doomsday in-game: F9 = Performance Panel · F10 = DLSS / FSR / Frame Gen Menu.\nVIctory-NVIDIA in-game: F1 = Menu · F3 = Panel.", Foreground = TextMuted, FontSize = 12 });
         optCard.Child = os;
         _viewSettings.Children.Add(optCard);
 
@@ -313,32 +320,80 @@ public sealed class DoomsdayWindow : Window
     private void BuildSaves()
     {
         _viewSaves.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _viewSaves.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _viewSaves.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         _viewSaves.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var hdr = new TextBlock { Text = "Saves & Data", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = TextMain, Margin = new Thickness(0, 0, 0, 10) };
         Grid.SetRow(hdr, 0);
 
+        // Drag & Drop Save .zip Zone
+        var dropZone = new Border
+        {
+            Background = Brush("#0B1910"),
+            BorderBrush = AccentGreen,
+            BorderThickness = new Thickness(1.5),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(16),
+            Margin = new Thickness(0, 0, 0, 10),
+            AllowDrop = true,
+            Cursor = Cursors.Hand
+        };
+        var dzStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        dzStack.Children.Add(new TextBlock { Text = "Drag & Drop Save .zip Here (or click to browse)", FontWeight = FontWeights.Bold, FontSize = 13.5, Foreground = AccentLight, HorizontalAlignment = HorizontalAlignment.Center });
+        dzStack.Children.Add(new TextBlock { Text = "Automatically backs up current saves, fixes folder hashes, and installs the save into this build", FontSize = 11.5, Foreground = TextMuted, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) });
+        dropZone.Child = dzStack;
+
+        dropZone.DragEnter += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effects = DragDropEffects.Copy;
+                dropZone.Background = Brush("#122B1B");
+            }
+            else e.Effects = DragDropEffects.None;
+            e.Handled = true;
+        };
+        dropZone.DragLeave += (_, _) => dropZone.Background = Brush("#0B1910");
+        dropZone.Drop += (_, e) =>
+        {
+            dropZone.Background = Brush("#0B1910");
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+            {
+                var zip = files.FirstOrDefault(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+                if (zip != null) ImportSaveZip(zip);
+                else MessageBox.Show("Please drop a .zip file containing save folders.", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        };
+        dropZone.MouseLeftButtonUp += (_, _) =>
+        {
+            var dlg = new OpenFileDialog { Title = "Select Save .zip", Filter = "Save archives (*.zip)|*.zip" };
+            if (dlg.ShowDialog() == true) ImportSaveZip(dlg.FileName);
+        };
+        Grid.SetRow(dropZone, 1);
+
         var card = MakeCard(new Thickness(12), new Thickness(0));
         var cg = new Grid();
         cg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         cg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var st = new TextBlock { Text = "Save Containers (data\\7952987A\\saves)", Foreground = AccentGreen, FontWeight = FontWeights.Bold, FontSize = 12, Margin = new Thickness(0, 0, 0, 8) };
+        var st = new TextBlock { Text = "Installed Save Containers (data\\7952987A\\saves)", Foreground = AccentGreen, FontWeight = FontWeights.Bold, FontSize = 12, Margin = new Thickness(0, 0, 0, 8) };
         Grid.SetRow(st, 0);
         Grid.SetRow(_savesList, 1);
         cg.Children.Add(st);
         cg.Children.Add(_savesList);
         card.Child = cg;
-        Grid.SetRow(card, 1);
+        Grid.SetRow(card, 2);
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+        var bFix = MakePrimaryButton("Fix", (_, _) => FixSaves()); bFix.Padding = new Thickness(16, 7, 16, 7); bFix.Margin = new Thickness(0, 0, 8, 0);
         var b1 = MakeGhostButton("Open Saves", (_, _) => OpenFolder(@"data\7952987A\saves")); b1.Margin = new Thickness(0, 0, 8, 0);
         var b2 = MakeGhostButton("Open Cache", (_, _) => OpenFolder("cache")); b2.Margin = new Thickness(0, 0, 8, 0);
         var b3 = MakeGhostButton("Open Data", (_, _) => OpenFolder("data"));
-        row.Children.Add(b1); row.Children.Add(b2); row.Children.Add(b3);
-        Grid.SetRow(row, 2);
+        row.Children.Add(bFix); row.Children.Add(b1); row.Children.Add(b2); row.Children.Add(b3);
+        Grid.SetRow(row, 3);
 
         _viewSaves.Children.Add(hdr);
+        _viewSaves.Children.Add(dropZone);
         _viewSaves.Children.Add(card);
         _viewSaves.Children.Add(row);
     }
@@ -352,7 +407,7 @@ public sealed class DoomsdayWindow : Window
         s1.Children.Add(new TextBlock { Text = "Setup & Tips", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
         s1.Children.Add(new TextBlock
         {
-            Text = "• Place this launcher folder on an SSD and pick your GTA VI folder (game_scarlett_master.exe) using Browse... or Auto-Find.\n• First launch translates shaders into cache\\ (takes a few minutes).\n• On 8 GB VRAM cards (RTX 4060 / 3070), use Series S and set Stream Budget to 2500 or 3000 if VRAM fills up.\n• On 16 GB RAM PCs, set Windows Page File to 32 GB to avoid out-of-memory crashes.",
+            Text = "• Place this launcher folder on an SSD and pick your GTA VI folder (game_scarlett_master.exe) using Browse... or Auto-Find.\n• Switch between Doomsday (CNF), CNF-Larp (Backup), VIctory-NVIDIA (11.28), and Foxhound (v0.8.2) on Home.\n• If saving/autosaving fails, click Fix on Home or Saves.\n• On 16 GB RAM PCs, set Windows Page File to 32 GB to avoid out-of-memory crashes.",
             Foreground = TextMuted, FontSize = 12.5, TextWrapping = TextWrapping.Wrap
         });
         c1.Child = s1;
@@ -363,11 +418,162 @@ public sealed class DoomsdayWindow : Window
         s2.Children.Add(new TextBlock { Text = "Credits & License", FontWeight = FontWeights.SemiBold, Foreground = AccentGreen, Margin = new Thickness(0, 0, 0, 6) });
         s2.Children.Add(new TextBlock
         {
-            Text = "Built on top of CNF-Larp and upstream VIctory / Leonida contributors. Distributed under LICENSE.",
+            Text = "Includes runtimes from CNF-Larp, VIctory-NVIDIA (trustno1-coder), Foxhound (readmet3xt-lab), and NVIDIA Streamline/DLSS. Distributed under LICENSE.",
             Foreground = TextMuted, FontSize = 12.5, TextWrapping = TextWrapping.Wrap
         });
         c2.Child = s2;
         _viewHelp.Children.Add(c2);
+    }
+
+    private string SavesSlotDir() =>
+        Path.Combine(_root, "data", "7952987A", "saves", "0009000000000001", "00000000-0000-0000-0000-00007952987a");
+
+    private static string? ReadManifestContainerName(string manifestPath)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(manifestPath);
+            if (bytes.Length < 4) return null;
+            int len = BitConverter.ToInt32(bytes, 0);
+            if (len <= 0 || 4 + len > bytes.Length) return null;
+            return Encoding.UTF8.GetString(bytes, 4, len);
+        }
+        catch { return null; }
+    }
+
+    private static string ComputeContainerFolderName(string containerName)
+    {
+        ulong h = 0xcbf29ce484222325UL;
+        foreach (byte b in Encoding.UTF8.GetBytes(containerName))
+            h = (h ^ b) * 0x100000001b3UL;
+
+        var sb = new StringBuilder();
+        foreach (byte b in Encoding.UTF8.GetBytes(containerName))
+        {
+            char c = (char)b;
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+                sb.Append(c);
+            else
+                sb.Append($"%{b:X2}");
+        }
+        var readable = sb.ToString();
+        if (readable.Length > 100) readable = readable[..100];
+        return $"{readable}~{h:x16}";
+    }
+
+    private void BackupSaves(string slotDir, string label)
+    {
+        if (!Directory.Exists(slotDir)) return;
+        var bak = Path.Combine(_root, "data", "7952987A", $"saves-backup-{label}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        CopyDirectory(slotDir, bak);
+    }
+
+    private static void CopyDirectory(string src, string dst)
+    {
+        Directory.CreateDirectory(dst);
+        foreach (var file in Directory.GetFiles(src))
+            File.Copy(file, Path.Combine(dst, Path.GetFileName(file)), overwrite: true);
+        foreach (var dir in Directory.GetDirectories(src))
+            CopyDirectory(dir, Path.Combine(dst, Path.GetFileName(dir)));
+    }
+
+    private void FixSaves()
+    {
+        var slotDir = SavesSlotDir();
+        Directory.CreateDirectory(slotDir);
+        BackupSaves(slotDir, "before-fix");
+
+        var actions = new List<string>();
+
+        foreach (var containerDir in Directory.GetDirectories(slotDir).ToList())
+        {
+            // Clean leftover .new / .gone temp folders
+            foreach (var sub in Directory.GetDirectories(containerDir))
+            {
+                var name = Path.GetFileName(sub);
+                if (name.EndsWith(".new", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".gone", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { Directory.Delete(sub, true); actions.Add($"Removed temp folder {name}"); } catch { }
+                }
+            }
+
+            // Check manifest container name vs folder hash
+            var manifest = Directory.GetFiles(containerDir, "manifest", SearchOption.AllDirectories)
+                .OrderByDescending(f => f)
+                .FirstOrDefault();
+            if (manifest == null) continue;
+
+            var cname = ReadManifestContainerName(manifest);
+            if (string.IsNullOrWhiteSpace(cname)) continue;
+
+            var expectedFolder = ComputeContainerFolderName(cname);
+            var actualFolder = Path.GetFileName(containerDir);
+            if (!string.Equals(actualFolder, expectedFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                var target = Path.Combine(slotDir, expectedFolder);
+                if (Directory.Exists(target)) Directory.Delete(target, true);
+                Directory.Move(containerDir, target);
+                actions.Add($"Fixed container hash: {actualFolder} -> {expectedFolder}");
+            }
+        }
+
+        // Reset SARC0015 autosave container if present (already backed up above) so stuck autosave clears
+        var sarc15 = Path.Combine(slotDir, ComputeContainerFolderName("SARC0015"));
+        if (Directory.Exists(sarc15))
+        {
+            Directory.Delete(sarc15, true);
+            actions.Add("Reset SARC0015 autosave slot (backed up) so next autosave creates a clean slot");
+        }
+
+        RefreshSaves();
+        var summary = actions.Count > 0 ? string.Join("\n• ", actions) : "All save containers already look healthy (backup created).";
+        MessageBox.Show($"Save check complete:\n\n• {summary}", "Doomsday Save Fix", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void ImportSaveZip(string zipPath)
+    {
+        var slotDir = SavesSlotDir();
+        Directory.CreateDirectory(slotDir);
+        BackupSaves(slotDir, "before-import");
+
+        var tmp = Path.Combine(Path.GetTempPath(), "doomsday-save-import-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            ZipFile.ExtractToDirectory(zipPath, tmp, overwriteFiles: true);
+            var manifests = Directory.GetFiles(tmp, "manifest", SearchOption.AllDirectories);
+            if (manifests.Length == 0)
+            {
+                MessageBox.Show("No valid save manifest files were found inside that .zip.", "Save Import", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            int imported = 0;
+            foreach (var mf in manifests)
+            {
+                var cname = ReadManifestContainerName(mf);
+                if (string.IsNullOrWhiteSpace(cname)) continue;
+
+                var verDir = Path.GetDirectoryName(mf)!;
+                var verName = Path.GetFileName(verDir);
+                if (!Regex.IsMatch(verName, @"^v[1-9][0-9]*$")) verName = "v1";
+
+                var destContainer = Path.Combine(slotDir, ComputeContainerFolderName(cname));
+                if (Directory.Exists(destContainer)) Directory.Delete(destContainer, true);
+                CopyDirectory(verDir, Path.Combine(destContainer, verName));
+                imported++;
+            }
+
+            RefreshSaves();
+            MessageBox.Show($"Imported {imported} save container(s) from:\n{Path.GetFileName(zipPath)}\n\n(Previous saves were backed up in data\\7952987A\\.)", "Save Import Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Failed to import save .zip:\n{ex.Message}", "Save Import Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+        }
     }
 
     private void BrowseGameDir()
@@ -428,14 +634,11 @@ public sealed class DoomsdayWindow : Window
             var gameDirFile = Path.Combine(_root, "game-dir.txt");
             var saved = File.Exists(gameDirFile) ? (File.ReadLines(gameDirFile).FirstOrDefault()?.Trim() ?? "") : "";
             if (!string.IsNullOrEmpty(saved) && File.Exists(Path.Combine(saved, "game_scarlett_master.exe")))
-            {
                 _gameDirBox.Text = saved;
-            }
             else
             {
                 AutoFindGameDir(notifyIfMissing: false);
-                if (string.IsNullOrWhiteSpace(_gameDirBox.Text))
-                    _gameDirBox.Text = saved;
+                if (string.IsNullOrWhiteSpace(_gameDirBox.Text)) _gameDirBox.Text = saved;
             }
 
             var ini = Path.Combine(_root, "options.ini");
@@ -475,17 +678,14 @@ public sealed class DoomsdayWindow : Window
 
     private void LaunchSelected()
     {
-        var choice = _runtimeBox.SelectedIndex;
-        if (choice == 2)
-        {
-            LaunchMandy();
-            return;
-        }
-        var exe = choice == 1 ? "larp.exe" : (File.Exists(Path.Combine(_bin, "doomsday.exe")) ? "doomsday.exe" : "larp.exe");
-        Launch(exe);
+        int idx = _runtimeBox.SelectedIndex;
+        if (idx == 0) LaunchLarp(File.Exists(Path.Combine(_bin, "doomsday.exe")) ? "doomsday.exe" : "larp.exe");
+        else if (idx == 1) LaunchLarp("larp.exe");
+        else if (idx == 2) LaunchVictory(Path.Combine(_bin, "victory-nvidia", "victory.exe"), isFoxhound: false);
+        else if (idx == 3) LaunchVictory(Path.Combine(_bin, "foxhound", "victory.exe"), isFoxhound: true);
     }
 
-    private void LaunchMandy()
+    private void LaunchVictory(string hostExe, bool isFoxhound)
     {
         if (_gameProc != null && !_gameProc.HasExited) return;
         SaveConfig();
@@ -497,39 +697,47 @@ public sealed class DoomsdayWindow : Window
             MessageBox.Show("game_scarlett_master.exe not found. Please click Browse... on Home to select your GTA VI folder.", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-
-        var localMandy = Path.Combine(_root, "mandy", "d3d12", "scripts", "play-nvidia.ps1");
-        var parentMandy = Path.Combine(Directory.GetParent(_root)?.FullName ?? "", "mandy", "d3d12", "scripts", "play-nvidia.ps1");
-        var script = File.Exists(localMandy) ? localMandy : (File.Exists(parentMandy) ? parentMandy : "");
-        if (string.IsNullOrEmpty(script))
+        if (!File.Exists(hostExe))
         {
-            MessageBox.Show("Mandy runtime not found (expected mandy\\d3d12\\scripts\\play-nvidia.ps1 beside or inside this folder).", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show($"Runtime not found:\n{hostExe}", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
 
-        var seriesXArg = _consoleBox.SelectedIndex == 1 ? " -SeriesX" : "";
+        Directory.CreateDirectory(Path.Combine(_root, "data"));
+        Directory.CreateDirectory(Path.Combine(_root, "cache"));
+        Directory.CreateDirectory(Path.Combine(_root, "logs"));
+
+        var seriesS = _consoleBox.SelectedIndex == 0;
+        var fps = SelectedText(_fpsBox);
+        var args = $"play \"{titleExe}\"";
+        if (seriesS) args += " --series-s";
+        if (!isFoxhound) args += " --dlss performance --fg 2";
+
         var psi = new ProcessStartInfo
         {
-            FileName = "powershell.exe",
-            Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" -Exe \"{titleExe}\" -Build release -Dlss quality -FrameGen 2 -Log{seriesXArg}",
-            WorkingDirectory = Path.GetDirectoryName(Path.GetDirectoryName(script)!)!,
+            FileName = hostExe,
+            Arguments = args,
+            WorkingDirectory = Path.GetDirectoryName(hostExe)!,
             UseShellExecute = false,
-            CreateNoWindow = false
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         };
-        try
-        {
-            _gameProc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            _gameProc.Exited += (_, _) => Dispatcher.Invoke(RefreshState);
-            _gameProc.Start();
-            RefreshState();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"Failed to start Mandy:\n{ex.Message}", "Doomsday Launcher", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
+        psi.Environment["VICTORY_HOME"] = _root;
+        psi.Environment["VICTORY_STREAMLINE_DIR"] = Path.Combine(_bin, "streamline");
+        psi.Environment["VICTORY_MENU_FPS"] = fps;
+        psi.Environment["VICTORY_MENU_CONSOLE"] = seriesS ? "series-s" : "series-x";
+        psi.Environment["VICTORY_MENU_DLSS"] = "performance";
+        psi.Environment["VICTORY_MENU_FRAMEGEN"] = "2";
+        psi.Environment["VICTORY_PIPELINE_LOWEST"] = "1";
+        psi.Environment["VICTORY_VRAM_BUDGET_MB"] = "6656";
+        psi.Environment["VICTORY_KEEP_RAM_GB"] = "2";
+        psi.Environment["VICTORY_ACTIVATE_RAYS"] = "0";
+        ApplyExtraEnv(psi);
+        StartLoggedProcess(psi);
     }
 
-    private void Launch(string exeName)
+    private void LaunchLarp(string exeName)
     {
         if (_gameProc != null && !_gameProc.HasExited) return;
         SaveConfig();
@@ -585,7 +793,12 @@ public sealed class DoomsdayWindow : Window
         psi.Environment["LARP_FRAME_RATE"] = fps;
         psi.Environment["LARP_DLSS_PATH"] = Path.Combine(_bin, "dlss");
         psi.Environment["LARP_FSR_PATH"] = Path.Combine(_bin, "fsr");
+        ApplyExtraEnv(psi);
+        StartLoggedProcess(psi);
+    }
 
+    private void ApplyExtraEnv(ProcessStartInfo psi)
+    {
         foreach (var raw in _extraEnvBox.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var t = raw.Trim();
@@ -594,9 +807,13 @@ public sealed class DoomsdayWindow : Window
             if (!string.IsNullOrWhiteSpace(kv[0]))
                 psi.Environment[kv[0].Trim()] = kv[1].Trim();
         }
+    }
 
+    private void StartLoggedProcess(ProcessStartInfo psi)
+    {
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(_logPath)!);
             _gameProc = new Process { StartInfo = psi, EnableRaisingEvents = true };
             var logWriter = new StreamWriter(new FileStream(_logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
             object lockObj = new();
@@ -685,7 +902,7 @@ public sealed class DoomsdayWindow : Window
     private void RefreshSaves()
     {
         _savesList.Items.Clear();
-        var dir = Path.Combine(_root, "data", "7952987A", "saves", "0009000000000001", "00000000-0000-0000-0000-00007952987a");
+        var dir = SavesSlotDir();
         if (!Directory.Exists(dir)) { _savesList.Items.Add("No save containers found yet."); return; }
         foreach (var d in Directory.GetDirectories(dir))
         {
